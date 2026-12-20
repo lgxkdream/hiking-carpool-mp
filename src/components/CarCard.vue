@@ -11,7 +11,7 @@
             <text class="tag driver-tag">车主</text>
           </view>
           <text class="dep-text">
-            {{ car.departure_area }}{{ car.departure_time ? ` · ${car.departure_time}出发` : '' }}
+            {{ headerDepText }}
           </text>
         </view>
       </view>
@@ -22,6 +22,25 @@
 
     <view v-if="car.car_note" class="car-note">
       <text>{{ car.car_note }}</text>
+    </view>
+
+    <!-- 上车点顺序条（多站点时醒目展示） -->
+    <view v-if="stops.length > 1" class="stops-strip">
+      <text class="stops-strip-label">上车点</text>
+      <view class="stops-strip-list">
+        <view
+          v-for="(stop, sIdx) in stops"
+          :key="stop.stop_id"
+          class="stop-pill"
+        >
+          <text class="stop-pill-num">{{ sIdx + 1 }}</text>
+          <text class="stop-pill-name">{{ stop.name }}</text>
+          <text v-if="stop.pickup_time" class="stop-pill-time">{{ stop.pickup_time }}</text>
+          <text v-if="stopPaxCount(stop.stop_id) > 0" class="stop-pill-pax">
+            {{ stopPaxCount(stop.stop_id) }}人
+          </text>
+        </view>
+      </view>
     </view>
 
     <!-- 车载座位舱可视化（支持点击空位直接上车） -->
@@ -80,16 +99,28 @@
               <text class="p-name">{{ formatMemberName(p) }}</text>
               <text v-if="isMyReg(p)" class="tag me-tag">我</text>
             </view>
-            <text v-if="p.pickup_point" class="p-pickup">上车 · {{ p.pickup_point }}</text>
+            <text class="p-pickup">{{ passengerStopText(p) }}</text>
           </view>
         </view>
-        <button
-          v-if="isDriver"
-          class="mini-btn danger"
-          @click="emit('remove-passenger', car._id, p._id, p.user_nickname)"
-        >
-          移出
-        </button>
+        <view class="p-ops">
+          <template v-if="isMyReg(p)">
+            <button class="mini-btn nav" @click="onNavPassengerStop(p)">导航</button>
+            <button
+              v-if="stops.length > 1 && canActAsPassenger"
+              class="mini-btn switch"
+              @click="emit('switch-stop', car._id)"
+            >
+              换站
+            </button>
+          </template>
+          <button
+            v-if="isDriver"
+            class="mini-btn danger"
+            @click="emit('remove-passenger', car._id, p._id, p.user_nickname)"
+          >
+            移出
+          </button>
+        </view>
       </view>
     </view>
 
@@ -97,7 +128,17 @@
     <view v-if="showFooter" class="car-footer">
       <template v-if="isDriver">
         <button
-          class="footer-btn"
+          class="footer-btn route-btn"
+          @click="emit('open-driver-route', car._id)"
+        >
+          {{
+            occupiedStopCount > 0
+              ? `接人路线与导航（途经 ${occupiedStopCount} 站）`
+              : '导航去徒步集合点'
+          }}
+        </button>
+        <button
+          class="footer-btn mt-12"
           :class="car.is_locked ? 'unlock-btn' : 'lock-btn'"
           @click="emit('toggle-lock', car._id, !car.is_locked)"
         >
@@ -129,6 +170,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Car, Registration } from '@/types/hiking'
+import {
+  getCarPickupStops,
+  getOccupiedCarStops,
+  getPassengerCountByStop,
+  openNativeNavigation,
+  resolvePassengerAgreedStop,
+} from '@/utils/carStops'
 import { formatMemberName } from '@/utils/format'
 
 const props = defineProps<{
@@ -143,9 +191,40 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'select-car', carId: string): void
   (e: 'leave-car', carId: string): void
+  (e: 'switch-stop', carId: string): void
+  (e: 'open-driver-route', carId: string): void
   (e: 'remove-passenger', carId: string, passengerRegId: string, nickname: string): void
   (e: 'toggle-lock', carId: string, isLocked: boolean): void
 }>()
+
+const stops = computed(() => getCarPickupStops(props.car))
+const paxCounts = computed(() => getPassengerCountByStop(props.car))
+const occupiedStopCount = computed(() => getOccupiedCarStops(props.car).length)
+const headerDepText = computed(() => {
+  if (stops.value.length > 1) {
+    return `${stops.value.length}个上车点 · 首站 ${stops.value[0].name}${stops.value[0].pickup_time ? ` ${stops.value[0].pickup_time}` : ''}`
+  }
+  const s = stops.value[0]
+  return `${s.name}${s.pickup_time ? ` · ${s.pickup_time}出发` : ''}`
+})
+
+function stopPaxCount(stopId: string): number {
+  return paxCounts.value[stopId] || 0
+}
+
+function passengerStopText(p: Registration): string {
+  const stop = resolvePassengerAgreedStop(p, props.car)
+  if (!stop) return '上车点待定'
+  const idx = stops.value.findIndex((s) => s.stop_id === stop.stop_id)
+  const prefix = stops.value.length > 1 && idx >= 0 ? `站${idx + 1} · ` : '上车 · '
+  return `${prefix}${stop.name}${stop.pickup_time ? ` ${stop.pickup_time}` : ''}`
+}
+
+function onNavPassengerStop(p: Registration) {
+  const stop = resolvePassengerAgreedStop(p, props.car)
+  if (!stop) return
+  openNativeNavigation(stop)
+}
 
 const myPartySize = computed(() => props.myRegistration?.party_size || 1)
 const isOnThisCar = computed(() => props.myRegistration?.car_id === props.car._id)
@@ -506,6 +585,94 @@ function onTapEmptySeat() {
 .mini-btn.danger {
   background-color: $color-danger-light;
   color: $color-danger;
+}
+
+.mini-btn.nav {
+  background-color: $color-moss-light;
+  color: $color-moss;
+}
+
+.mini-btn.switch {
+  background-color: $color-accent-light;
+  color: $color-accent;
+}
+
+.p-ops {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-shrink: 0;
+}
+
+.stops-strip {
+  margin-top: 14rpx;
+  padding: 12rpx 16rpx;
+  border-radius: $radius-sm;
+  background-color: #faf9f6;
+  border: 1rpx solid $color-border;
+}
+
+.stops-strip-label {
+  display: block;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: $color-text-muted;
+  margin-bottom: 8rpx;
+}
+
+.stops-strip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.stop-pill {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 6rpx 12rpx;
+  border-radius: $radius-pill;
+  background-color: #ffffff;
+  border: 1rpx solid $color-border;
+  font-size: 21rpx;
+  color: $color-text-secondary;
+}
+
+.stop-pill-num {
+  width: 28rpx;
+  height: 28rpx;
+  border-radius: 50%;
+  background-color: $color-primary;
+  color: #f4d19f;
+  font-size: 18rpx;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stop-pill-name {
+  font-weight: 600;
+  color: $color-text;
+}
+
+.stop-pill-time {
+  color: $color-accent;
+  font-weight: 600;
+}
+
+.stop-pill-pax {
+  color: $color-moss;
+  font-weight: 700;
+}
+
+.route-btn {
+  background-color: $color-primary;
+  color: #f9f7f2;
+}
+
+.mt-12 {
+  margin-top: 12rpx !important;
 }
 
 .car-footer {

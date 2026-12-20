@@ -102,6 +102,10 @@
         "bsonType": "string"
       }
     },
+    "group_qrcode": {
+      "bsonType": "string",
+      "description": "活动群二维码（仅已确认报名成员与发起人可见）"
+    },
     "description": {
       "bsonType": "string"
     },

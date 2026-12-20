@@ -21,9 +21,12 @@ function normalizeUser(user: UserProfile): UserProfile {
 }
 
 function normalizeActivity<T extends Activity>(act: T): T {
+  const qr = act.group_qrcode ? normalizeCloudImageUrl(act.group_qrcode) : ''
   return {
     ...act,
     cover_image: act.cover_image ? normalizeCloudImageUrl(act.cover_image) : act.cover_image,
+    group_qrcode: qr,
+    has_group_qrcode: Boolean(act.has_group_qrcode || qr),
     creator_avatar: normalizeCloudImageUrl(act.creator_avatar),
     track_images: Array.isArray(act.track_images)
       ? act.track_images.map((img) => normalizeCloudImageUrl(img))
@@ -334,7 +337,7 @@ export const api = {
 
   async uploadImage(
     filePath: string,
-    folder: 'tracks' | 'avatars' = 'tracks',
+    folder: 'tracks' | 'avatars' | 'qrcodes' = 'tracks',
   ): Promise<{ fileID: string; url: string }> {
     if (runtimeMode === 'mock') return { fileID: filePath, url: filePath }
     const extMatch = filePath.match(/\.([a-zA-Z0-9]+)(\?|$)/)
@@ -567,43 +570,61 @@ export const api = {
     return cacheDetail(detail)
   },
 
-  async selectCar(registrationId: string, targetCarId: string | null): Promise<ActivityDetail> {
+  async selectCar(
+    registrationId: string,
+    targetCarId: string | null,
+    targetStopId?: string | null,
+  ): Promise<ActivityDetail> {
     if (runtimeMode === 'mock') {
       await this.ensureSession()
-      const detail = cacheDetail(await mockEngine.selectCar(registrationId, targetCarId))
+      const detail = cacheDetail(
+        await mockEngine.selectCar(registrationId, targetCarId, targetStopId),
+      )
       markOverviewDirty()
       return detail
     }
     const detail = await this.callHikingWithAuth<ActivityDetail>((token) =>
-      getHikingCo().selectCar({ token, registrationId, targetCarId }),
+      getHikingCo().selectCar({ token, registrationId, targetCarId, targetStopId }),
     )
     markOverviewDirty()
     return cacheDetail(detail)
   },
 
-  async driverPickPassenger(carId: string, passengerRegId: string): Promise<ActivityDetail> {
+  async driverPickPassenger(
+    carId: string,
+    passengerRegId: string,
+    assignedStopId?: string | null,
+  ): Promise<ActivityDetail> {
     if (runtimeMode === 'mock') {
       await this.ensureSession()
-      const detail = cacheDetail(await mockEngine.driverPickPassenger(carId, passengerRegId))
+      const detail = cacheDetail(
+        await mockEngine.driverPickPassenger(carId, passengerRegId, assignedStopId),
+      )
       markOverviewDirty()
       return detail
     }
     const detail = await this.callHikingWithAuth<ActivityDetail>((token) =>
-      getHikingCo().driverPickPassenger({ token, carId, passengerRegId }),
+      getHikingCo().driverPickPassenger({ token, carId, passengerRegId, assignedStopId }),
     )
     markOverviewDirty()
     return cacheDetail(detail)
   },
 
-  async driverPickPassengers(carId: string, passengerRegIds: string[]): Promise<ActivityDetail> {
+  async driverPickPassengers(
+    carId: string,
+    passengerRegIds: string[],
+    stopAssignments?: Record<string, string>,
+  ): Promise<ActivityDetail> {
     if (runtimeMode === 'mock') {
       await this.ensureSession()
-      const detail = cacheDetail(await mockEngine.driverPickPassengers(carId, passengerRegIds))
+      const detail = cacheDetail(
+        await mockEngine.driverPickPassengers(carId, passengerRegIds, stopAssignments),
+      )
       markOverviewDirty()
       return detail
     }
     const detail = await this.callHikingWithAuth<ActivityDetail>((token) =>
-      getHikingCo().driverPickPassengers({ token, carId, passengerRegIds }),
+      getHikingCo().driverPickPassengers({ token, carId, passengerRegIds, stopAssignments }),
     )
     markOverviewDirty()
     return cacheDetail(detail)

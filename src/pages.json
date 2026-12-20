@@ -50,6 +50,15 @@
         "navigationBarTextStyle": "black",
         "backgroundColor": "#F6F4EF"
       }
+    },
+    {
+      "path": "pages/driver-route/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "接人路线与导航",
+        "navigationBarTextStyle": "black",
+        "backgroundColor": "#F6F4EF"
+      }
     }
   ],
   "globalStyle": {

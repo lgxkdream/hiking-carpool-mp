@@ -78,33 +78,13 @@
               <button class="step-btn" :disabled="totalSeats >= 8" @click="totalSeats += 1">+</button>
             </view>
           </view>
-          <view class="loc-label-row">
-            <text class="sub-label required no-mb">出发区域 / 顺路上车点</text>
-            <text v-if="hasDepartureCoord" class="coord-badge ok">✓ 已标点</text>
-            <text v-else class="coord-badge warn">待选点</text>
-          </view>
-          <view class="loc-picker-btn mb-12" @click="onChooseDepartureLocation">
-            <text class="loc-picker-icon">📍</text>
-            <text class="loc-picker-text">
-              {{ hasDepartureCoord ? '重新在地图上调整出发位置' : '在地图上选择出发位置（必选）' }}
-            </text>
-            <text class="loc-picker-arrow">›</text>
-          </view>
-          <input
-            v-model="departureArea"
-            class="input mb-8"
-            maxlength="50"
-            placeholder="选点后自动填入，可补充如：东四环地铁口"
+          <PickupStopsEditor
+            v-model="pickupStops"
+            :reference-lat="activity.meeting_lat || undefined"
+            :reference-lng="activity.meeting_lng || undefined"
+            :passenger-count-by-stop="existingStopPaxCounts"
           />
-          <text class="privacy-hint mb-16">建议选附近地铁站或商圈，保护住址隐私</text>
-          <text class="sub-label">计划出发时间（选填）</text>
-          <input
-            v-model="departureTime"
-            class="input mb-16"
-            maxlength="20"
-            placeholder="如：06:40"
-          />
-          <text class="sub-label">车辆备注 / 油费分摊说明（选填）</text>
+          <text class="sub-label mt-16">车辆备注 / 油费分摊说明（选填）</text>
           <input
             v-model="carNote"
             class="input"
@@ -116,25 +96,28 @@
         <!-- 搭车字段 -->
         <view v-if="travelMode === 'RIDE'" class="section dynamic-box">
           <text class="box-title">🙋 搭车信息</text>
-          <view class="loc-label-row">
-            <text class="sub-label required no-mb">所在区域 / 期望上车点</text>
-            <text v-if="hasPickupCoord" class="coord-badge ok">✓ 已标点</text>
-            <text v-else class="coord-badge warn">待选点</text>
-          </view>
-          <view class="loc-picker-btn mb-12" @click="onChoosePickupLocation">
-            <text class="loc-picker-icon">📍</text>
-            <text class="loc-picker-text">
-              {{ hasPickupCoord ? '重新在地图上调整上车位置' : '在地图上选择期望上车点（必选）' }}
-            </text>
-            <text class="loc-picker-arrow">›</text>
-          </view>
-          <input
-            v-model="pickupPoint"
-            class="input mb-8"
-            maxlength="50"
-            placeholder="选点后自动填入，可补充如：A 口"
-          />
-          <text class="privacy-hint mb-16">建议选附近地铁站或商圈，保护住址隐私</text>
+          <template v-if="!selectedCarId || !canPickCarNow">
+            <view class="loc-label-row">
+              <text class="sub-label required no-mb">所在区域 / 期望上车点</text>
+              <text v-if="hasPickupCoord" class="coord-badge ok">✓ 已标点</text>
+              <text v-else class="coord-badge warn">待选点</text>
+            </view>
+            <view class="loc-picker-btn mb-12" @click="onChoosePickupLocation">
+              <text class="loc-picker-icon">📍</text>
+              <text class="loc-picker-text">
+                {{ hasPickupCoord ? '重新在地图上调整上车位置' : '在地图上选择期望上车点（必选）' }}
+              </text>
+              <text class="loc-picker-arrow">›</text>
+            </view>
+            <input
+              v-model="pickupPoint"
+              class="input mb-8"
+              maxlength="50"
+              placeholder="选点后自动填入，可补充如：A 口"
+            />
+            <text class="privacy-hint mb-16">建议选附近地铁站或商圈，保护住址隐私</text>
+          </template>
+          <text v-else class="privacy-hint mb-14">已选定具体车辆，上车点将直接绑定该车站点（如需进待拼车池再自选位置）。</text>
 
           <template v-if="canPickCarNow">
             <view class="pick-header-row">
@@ -147,7 +130,7 @@
               <view
                 class="car-pick-item"
                 :class="selectedCarId === null ? 'car-picked' : ''"
-                @click="selectedCarId = null"
+                @click="onPickPoolOption"
               >
                 <text class="cp-title">暂不选车，先进入「待拼车池」</text>
                 <text class="cp-sub">顺路车主看到后会直接捞你上车</text>
@@ -177,8 +160,29 @@
                   </text>
                 </view>
                 <text class="cp-sub">
-                  {{ car.departure_area }}{{ car.departure_time ? ` · ${car.departure_time}` : '' }}
+                  {{ formatCarStopsSummary(car) }}
                 </text>
+
+                <!-- 选中该车且有多个上车点时，展开站点选择 -->
+                <view
+                  v-if="selectedCarId === car._id && getCarStops(car).length > 1"
+                  class="inline-stops"
+                  @click.stop
+                >
+                  <text class="inline-stops-title">请选择这辆车的上车点（必选）：</text>
+                  <view
+                    v-for="(stop, sIdx) in getCarStops(car)"
+                    :key="stop.stop_id"
+                    class="inline-stop-item"
+                    :class="selectedStopId === stop.stop_id ? 'active' : ''"
+                    @click="selectedStopId = stop.stop_id"
+                  >
+                    <text class="inline-stop-name">
+                      {{ sIdx + 1 }}. {{ stop.name }}{{ stop.pickup_time ? ` · ${stop.pickup_time}` : '' }}
+                    </text>
+                    <text v-if="selectedStopId === stop.stop_id" class="inline-stop-tick">✓</text>
+                  </view>
+                </view>
               </view>
             </view>
           </template>
@@ -241,15 +245,23 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import PickupStopsEditor from '@/components/PickupStopsEditor.vue'
 import {
   Activity,
   Car,
+  CarPickupStop,
   Registration,
   RegistrationPayload,
   TravelMode,
   TRAVEL_MODE_DESC,
   TRAVEL_MODE_LABELS,
 } from '@/types/hiking'
+import {
+  createPickupStopDraft,
+  findNearestStopId,
+  getCarPickupStops,
+  getPassengerCountByStop,
+} from '@/utils/carStops'
 import { isValidCoord } from '@/utils/geo'
 
 const props = defineProps<{
@@ -260,6 +272,7 @@ const props = defineProps<{
   existingCar: Car | null
   submitting: boolean
   initialCarId?: string | null
+  initialStopId?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -285,23 +298,41 @@ const pickupLat = ref(0)
 const pickupLng = ref(0)
 const remark = ref('')
 const selectedCarId = ref<string | null>(null)
+const selectedStopId = ref<string | null>(null)
 const totalSeats = ref(3)
-const departureArea = ref('')
-const departureLat = ref(0)
-const departureLng = ref(0)
-const departureTime = ref('')
+const pickupStops = ref<CarPickupStop[]>([createPickupStopDraft()])
 const carNote = ref('')
 const disclaimerAccepted = ref(false)
 
 const isEdit = computed(() => Boolean(props.existingReg))
-const hasDepartureCoord = computed(() => isValidCoord(departureLat.value, departureLng.value))
 const hasPickupCoord = computed(() => isValidCoord(pickupLat.value, pickupLng.value))
+const existingStopPaxCounts = computed(() => getPassengerCountByStop(props.existingCar))
 
-function onMapPickedCar(data: { carId?: string }) {
+function getCarStops(car: Car): CarPickupStop[] {
+  return getCarPickupStops(car)
+}
+
+function formatCarStopsSummary(car: Car): string {
+  const stops = getCarPickupStops(car)
+  if (stops.length <= 1) {
+    return `${stops[0].name}${stops[0].pickup_time ? ` · ${stops[0].pickup_time}` : ''}`
+  }
+  return `${stops.length}站 · ${stops.map((s) => s.name).join(' → ')}`
+}
+
+function onMapPickedCar(data: { carId?: string; stopId?: string }) {
   if (!data?.carId) return
   const target = props.cars.find((c) => c._id === data.carId)
   if (target && isCarSelectable(target)) {
     selectedCarId.value = target._id
+    const stops = getCarPickupStops(target)
+    if (stops.length === 1) {
+      selectedStopId.value = stops[0].stop_id
+    } else if (data.stopId && stops.some((s) => s.stop_id === data.stopId)) {
+      selectedStopId.value = data.stopId
+    } else {
+      selectedStopId.value = findNearestStopId(stops, pickupLat.value, pickupLng.value)
+    }
     travelMode.value = 'RIDE'
   }
 }
@@ -313,27 +344,6 @@ onMounted(() => {
 onUnmounted(() => {
   uni.$off('carpool-map:pick-car', onMapPickedCar)
 })
-
-function onChooseDepartureLocation() {
-  uni.chooseLocation({
-    latitude: hasDepartureCoord.value
-      ? departureLat.value
-      : props.activity.meeting_lat || undefined,
-    longitude: hasDepartureCoord.value
-      ? departureLng.value
-      : props.activity.meeting_lng || undefined,
-    success: (res) => {
-      departureArea.value = (res.name || res.address || '').slice(0, 50)
-      departureLat.value = res.latitude || 0
-      departureLng.value = res.longitude || 0
-    },
-    fail: (err) => {
-      if (!String(err?.errMsg || '').includes('cancel')) {
-        uni.showToast({ title: '未能打开地图选点，请检查定位权限', icon: 'none' })
-      }
-    },
-  })
-}
 
 function onChoosePickupLocation() {
   uni.chooseLocation({
@@ -378,24 +388,18 @@ watch(
       pickupLng.value = r.pickup_lng || 0
       remark.value = r.remark || ''
       selectedCarId.value = r.car_id || null
+      selectedStopId.value = r.assigned_stop_id || null
       disclaimerAccepted.value = true
       if (props.existingCar) {
         totalSeats.value = props.existingCar.total_passenger_seats || 3
-        departureArea.value = props.existingCar.departure_area || ''
-        departureLat.value = props.existingCar.departure_lat || 0
-        departureLng.value = props.existingCar.departure_lng || 0
-        departureTime.value = props.existingCar.departure_time || ''
+        pickupStops.value = getCarPickupStops(props.existingCar).map((s) => ({ ...s }))
         carNote.value = props.existingCar.car_note || ''
       } else if (r._pending_car) {
         totalSeats.value = r._pending_car.total_passenger_seats || 3
-        departureArea.value = r._pending_car.departure_area || ''
-        departureLat.value = r._pending_car.departure_lat || 0
-        departureLng.value = r._pending_car.departure_lng || 0
-        departureTime.value = r._pending_car.departure_time || ''
+        pickupStops.value = getCarPickupStops(r._pending_car).map((s) => ({ ...s }))
         carNote.value = r._pending_car.car_note || ''
       } else {
-        departureLat.value = 0
-        departureLng.value = 0
+        pickupStops.value = [createPickupStopDraft()]
       }
     } else {
       partySize.value = 1
@@ -406,11 +410,22 @@ watch(
       pickupLng.value = 0
       remark.value = ''
       selectedCarId.value = props.initialCarId || null
+      if (props.initialCarId) {
+        const target = props.cars.find((c) => c._id === props.initialCarId)
+        if (target) {
+          const stops = getCarPickupStops(target)
+          selectedStopId.value =
+            (props.initialStopId && stops.some((s) => s.stop_id === props.initialStopId)
+              ? props.initialStopId
+              : stops[0]?.stop_id) || null
+        } else {
+          selectedStopId.value = null
+        }
+      } else {
+        selectedStopId.value = null
+      }
       totalSeats.value = 3
-      departureArea.value = ''
-      departureLat.value = 0
-      departureLng.value = 0
-      departureTime.value = ''
+      pickupStops.value = [createPickupStopDraft()]
       carNote.value = ''
       disclaimerAccepted.value = false
     }
@@ -470,6 +485,11 @@ function changeParty(delta: number) {
   }
 }
 
+function onPickPoolOption() {
+  selectedCarId.value = null
+  selectedStopId.value = null
+}
+
 function onPickCarOption(car: Car) {
   if (!isCarSelectable(car)) {
     uni.showToast({
@@ -479,6 +499,19 @@ function onPickCarOption(car: Car) {
     return
   }
   selectedCarId.value = car._id
+  const stops = getCarPickupStops(car)
+  if (stops.length === 1) {
+    selectedStopId.value = stops[0].stop_id
+  } else if (
+    isEdit.value &&
+    props.existingReg?.car_id === car._id &&
+    props.existingReg.assigned_stop_id &&
+    stops.some((s) => s.stop_id === props.existingReg!.assigned_stop_id)
+  ) {
+    selectedStopId.value = props.existingReg.assigned_stop_id
+  } else {
+    selectedStopId.value = findNearestStopId(stops, pickupLat.value, pickupLng.value)
+  }
 }
 
 function onSubmit() {
@@ -487,23 +520,38 @@ function onSubmit() {
     return
   }
   if (travelMode.value === 'DRIVE_SHARE') {
-    if (!departureArea.value.trim()) {
-      uni.showToast({ title: '请填写出发区域或顺路上车点', icon: 'none' })
-      return
-    }
-    if (!hasDepartureCoord.value) {
-      uni.showToast({ title: '请在地图上选择自驾出发位置', icon: 'none' })
-      return
+    for (let i = 0; i < pickupStops.value.length; i += 1) {
+      const s = pickupStops.value[i]
+      if (!s.name.trim()) {
+        uni.showToast({ title: `请填写第 ${i + 1} 个上车点名称`, icon: 'none' })
+        return
+      }
+      if (!isValidCoord(s.lat, s.lng)) {
+        uni.showToast({ title: `请在地图上选择第 ${i + 1} 个上车点位置`, icon: 'none' })
+        return
+      }
     }
   }
   if (travelMode.value === 'RIDE') {
-    if (!pickupPoint.value.trim()) {
-      uni.showToast({ title: '请填写期望上车点', icon: 'none' })
-      return
-    }
-    if (!hasPickupCoord.value) {
-      uni.showToast({ title: '请在地图上选择期望上车位置', icon: 'none' })
-      return
+    const usingDirectCar = Boolean(selectedCarId.value && canPickCarNow.value)
+    if (!usingDirectCar) {
+      if (!pickupPoint.value.trim()) {
+        uni.showToast({ title: '请填写期望上车点', icon: 'none' })
+        return
+      }
+      if (!hasPickupCoord.value) {
+        uni.showToast({ title: '请在地图上选择期望上车位置', icon: 'none' })
+        return
+      }
+    } else {
+      const target = props.cars.find((c) => c._id === selectedCarId.value)
+      if (target) {
+        const stops = getCarPickupStops(target)
+        if (!selectedStopId.value || !stops.some((s) => s.stop_id === selectedStopId.value)) {
+          uni.showToast({ title: '请选择这辆车的具体上车点', icon: 'none' })
+          return
+        }
+      }
     }
   }
 
@@ -514,21 +562,36 @@ function onSubmit() {
     (props.existingCar?.passengers?.length || 0) > 0
 
   const doEmit = () => {
+    const cleanStops =
+      travelMode.value === 'DRIVE_SHARE'
+        ? pickupStops.value.map((s) => ({
+            stop_id: s.stop_id,
+            name: s.name.trim(),
+            address: (s.address || '').trim(),
+            lat: s.lat,
+            lng: s.lng,
+            pickup_time: (s.pickup_time || '').trim(),
+          }))
+        : undefined
+    const firstStop = cleanStops?.[0]
+    const usingDirectCar = Boolean(selectedCarId.value && canPickCarNow.value)
     emit('submit', {
       party_size: partySize.value,
       companions_note: partySize.value > 1 ? companionsNote.value.trim() : '',
       travel_mode: travelMode.value,
-      pickup_point: travelMode.value === 'RIDE' ? pickupPoint.value.trim() : '',
-      pickup_lat: travelMode.value === 'RIDE' ? pickupLat.value : 0,
-      pickup_lng: travelMode.value === 'RIDE' ? pickupLng.value : 0,
+      pickup_point: travelMode.value === 'RIDE' && !usingDirectCar ? pickupPoint.value.trim() : '',
+      pickup_lat: travelMode.value === 'RIDE' && !usingDirectCar ? pickupLat.value : 0,
+      pickup_lng: travelMode.value === 'RIDE' && !usingDirectCar ? pickupLng.value : 0,
       remark: remark.value.trim(),
       disclaimer_accepted: disclaimerAccepted.value,
-      selected_car_id: travelMode.value === 'RIDE' ? selectedCarId.value : null,
+      selected_car_id: travelMode.value === 'RIDE' && canPickCarNow.value ? selectedCarId.value : null,
+      selected_stop_id: travelMode.value === 'RIDE' && usingDirectCar ? selectedStopId.value : null,
       total_passenger_seats: travelMode.value === 'DRIVE_SHARE' ? totalSeats.value : undefined,
-      departure_area: travelMode.value === 'DRIVE_SHARE' ? departureArea.value.trim() : undefined,
-      departure_lat: travelMode.value === 'DRIVE_SHARE' ? departureLat.value : undefined,
-      departure_lng: travelMode.value === 'DRIVE_SHARE' ? departureLng.value : undefined,
-      departure_time: travelMode.value === 'DRIVE_SHARE' ? departureTime.value.trim() : undefined,
+      departure_area: firstStop?.name,
+      departure_lat: firstStop?.lat,
+      departure_lng: firstStop?.lng,
+      departure_time: firstStop?.pickup_time,
+      pickup_stops: cleanStops,
       car_note: travelMode.value === 'DRIVE_SHARE' ? carNote.value.trim() : undefined,
     })
   }
@@ -986,6 +1049,49 @@ function onCancelReg() {
   font-size: 22rpx;
   color: $color-text-muted;
   margin-top: 4rpx;
+}
+
+.inline-stops {
+  margin-top: 14rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx dashed $color-border;
+}
+
+.inline-stops-title {
+  display: block;
+  font-size: 21rpx;
+  font-weight: 600;
+  color: $color-text-secondary;
+  margin-bottom: 8rpx;
+}
+
+.inline-stop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10rpx;
+  padding: 10rpx 14rpx;
+  border-radius: 12rpx;
+  background-color: $color-bg;
+  margin-bottom: 8rpx;
+  font-size: 22rpx;
+  color: $color-text-secondary;
+}
+
+.inline-stop-item.active {
+  background-color: $color-moss-light;
+  color: $color-moss;
+  font-weight: 700;
+}
+
+.inline-stop-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.inline-stop-tick {
+  font-weight: 800;
+  flex-shrink: 0;
 }
 
 .disclaimer-row {

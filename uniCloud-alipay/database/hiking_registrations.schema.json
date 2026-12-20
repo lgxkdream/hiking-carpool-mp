@@ -75,6 +75,13 @@
         "null"
       ]
     },
+    "assigned_stop_id": {
+      "bsonType": [
+        "string",
+        "null"
+      ],
+      "description": "上车后绑定的约定上车点 ID"
+    },
     "driver_action_notice": {
       "bsonType": [
         "string",

@@ -4,22 +4,24 @@
     <view class="sheet">
       <view class="handle-bar" />
       <view class="sheet-head">
-        <text class="sheet-title">设置昵称与头像</text>
+        <text class="sheet-title">同步微信头像与昵称</text>
         <view class="close-btn" @click="emit('close')">
           <text class="close-txt">×</text>
         </view>
       </view>
-      <text class="sheet-tip">建议使用你在微信群里的常用昵称，方便队友和车主快速认出你。</text>
+      <text class="sheet-tip">
+        {{ reasonTip || '请先从微信同步头像与昵称，方便队友和车主快速认出你。' }}
+      </text>
 
-      <!-- 头像选择区：支持微信头像 + 相册自选 -->
+      <!-- 头像选择区：仅允许从微信同步 -->
       <view class="avatar-section">
         <button class="avatar-preview-wrap" open-type="chooseAvatar" @chooseavatar="onChooseAvatar">
           <image v-if="avatarUrl" class="avatar-img" :src="avatarUrl" mode="aspectFill" />
           <view v-else class="avatar-placeholder">
-            <text class="avatar-initial">{{ initialChar }}</text>
+            <text class="avatar-initial">{{ avatarUrl ? initialChar : '+' }}</text>
           </view>
           <view class="avatar-edit-dot">
-            <text class="avatar-edit-icon">✎</text>
+            <text class="avatar-edit-icon">✓</text>
           </view>
         </button>
 
@@ -29,28 +31,30 @@
             open-type="chooseAvatar"
             @chooseavatar="onChooseAvatar"
           >
-            使用微信头像
-          </button>
-          <button class="avatar-action secondary" @click="onChooseFromAlbum">
-            从相册自选
+            {{ avatarUrl ? '重新同步微信头像' : '① 同步微信头像（必选）' }}
           </button>
         </view>
+        <text class="avatar-status" :class="avatarUrl ? 'ok' : ''">
+          {{ avatarUrl ? '已选择头像，接下来点下方输入框填入微信昵称' : '受微信限制，需分别点选头像与昵称（仅需设置一次）' }}
+        </text>
       </view>
 
       <!-- 使用 form 包裹 type="nickname" + form-type="submit"，兼容微信一键填入昵称 -->
       <form @submit="onFormSubmit">
         <view class="field">
-          <text class="field-label">昵称</text>
+          <text class="field-label">② 微信昵称（必填）</text>
           <view class="input-wrap">
             <input
               name="nickname"
               class="field-input"
               :value="nickname"
+              :focus="nicknameFocus"
               type="nickname"
               maxlength="20"
-              placeholder="点此一键填入微信昵称，或手动输入"
+              placeholder="点此在键盘上方一键填入微信昵称"
               placeholder-style="color: #9AA9A3"
               @input="onNicknameInput"
+              @focus="nicknameFocus = true"
               @blur="onNicknameBlur"
               @change="onNicknameBlur"
               @nicknamereview="onNicknameBlur"
@@ -60,7 +64,7 @@
             </view>
           </view>
           <text class="field-hint">
-            在微信真机点击输入框，键盘上方会弹出「使用微信昵称」一键填入，也可直接手动修改。
+            选完头像后会自动拉起输入框，在键盘上方点击「使用微信昵称」即可一键填入。
           </text>
         </view>
 
@@ -78,13 +82,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { api } from '@/api'
 import { UserProfile } from '@/types/hiking'
+import { isDefaultNickname } from '@/utils/profile'
 
 const props = defineProps<{
   visible: boolean
   user?: UserProfile | null
+  reasonTip?: string
 }>()
 
 const emit = defineEmits<{
@@ -95,13 +101,18 @@ const emit = defineEmits<{
 const nickname = ref('')
 const avatarUrl = ref('')
 const saving = ref(false)
+const nicknameFocus = ref(false)
 
 watch(
   () => props.visible,
   (open) => {
     if (open) {
-      nickname.value = props.user?.nickname || ''
+      const rawNick = props.user?.nickname || ''
+      nickname.value = isDefaultNickname(rawNick) ? '' : rawNick
       avatarUrl.value = props.user?.avatar_url || ''
+      nicknameFocus.value = false
+    } else {
+      nicknameFocus.value = false
     }
   },
   { immediate: true },
@@ -116,19 +127,13 @@ function onChooseAvatar(e: any) {
   const url = e?.detail?.avatarUrl
   if (url) {
     avatarUrl.value = url
+    if (!nickname.value.trim() || isDefaultNickname(nickname.value)) {
+      nicknameFocus.value = false
+      nextTick(() => {
+        nicknameFocus.value = true
+      })
+    }
   }
-}
-
-function onChooseFromAlbum() {
-  uni.chooseImage({
-    count: 1,
-    sizeType: ['compressed'],
-    sourceType: ['album', 'camera'],
-    success: (res) => {
-      const first = res.tempFilePaths?.[0]
-      if (first) avatarUrl.value = first
-    },
-  })
 }
 
 function onNicknameInput(e: any) {
@@ -136,6 +141,7 @@ function onNicknameInput(e: any) {
 }
 
 function onNicknameBlur(e: any) {
+  nicknameFocus.value = false
   const val = e?.detail?.value
   if (typeof val === 'string' && val.trim()) {
     nickname.value = val.trim()
@@ -148,8 +154,16 @@ async function onFormSubmit(e: any) {
     typeof formVal === 'string' && formVal.trim() ? formVal : nickname.value,
   ).trim()
 
-  if (!cleanName) {
-    uni.showToast({ title: '请填写或选择昵称', icon: 'none' })
+  if (!avatarUrl.value.trim()) {
+    uni.showToast({ title: '请先同步微信头像', icon: 'none' })
+    return
+  }
+  if (!cleanName || isDefaultNickname(cleanName)) {
+    uni.showToast({ title: '请先填入微信昵称', icon: 'none' })
+    nicknameFocus.value = false
+    nextTick(() => {
+      nicknameFocus.value = true
+    })
     return
   }
 
@@ -157,7 +171,7 @@ async function onFormSubmit(e: any) {
   saving.value = true
   try {
     const updated = await api.updateProfile(cleanName, avatarUrl.value)
-    uni.showToast({ title: '已保存资料', icon: 'success' })
+    uni.showToast({ title: '已同步微信资料', icon: 'success' })
     emit('saved', updated)
   } catch (err: any) {
     uni.showToast({ title: err.message || '保存失败', icon: 'none' })
@@ -328,6 +342,21 @@ async function onFormSubmit(e: any) {
   color: $color-text-secondary;
   border: 2rpx solid $color-border;
   line-height: 60rpx;
+}
+
+.avatar-status {
+  display: block;
+  margin-top: 14rpx;
+  padding: 0 24rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: $color-text-muted;
+  line-height: 1.4;
+}
+
+.avatar-status.ok {
+  color: $color-moss;
+  font-weight: 600;
 }
 
 .field {

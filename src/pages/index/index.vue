@@ -28,8 +28,8 @@
             <text>{{ userInitial }}</text>
           </view>
           <view class="pill-meta">
-            <text class="pill-name">{{ user ? user.nickname : '设置昵称' }}</text>
-            <text class="pill-sub">编辑资料</text>
+            <text class="pill-name">{{ profileDisplayName }}</text>
+            <text class="pill-sub">{{ profileComplete ? '编辑资料' : '同步微信资料' }}</text>
           </view>
         </view>
       </view>
@@ -148,7 +148,8 @@
     <ProfileModal
       :visible="showProfile"
       :user="user"
-      @close="showProfile = false"
+      :reason-tip="profileReasonTip"
+      @close="onCloseProfile"
       @saved="onProfileSaved"
     />
   </view>
@@ -163,21 +164,33 @@ import ProfileModal from '@/components/ProfileModal.vue'
 import RouteCover from '@/components/RouteCover.vue'
 import { ActivitySummary, UserProfile } from '@/types/hiking'
 import { formatShortDateTime } from '@/utils/format'
+import { isDefaultNickname, isProfileComplete } from '@/utils/profile'
 
 const activeTab = ref<'joined' | 'created'>('created')
 const joinedList = ref<ActivitySummary[]>([])
 const createdList = ref<ActivitySummary[]>([])
 const loading = ref(false)
 const showProfile = ref(false)
+const profileReasonTip = ref('')
 const user = ref<UserProfile | null>(null)
+let pendingAfterProfile: (() => void) | null = null
 
 const currentList = computed(() =>
   activeTab.value === 'joined' ? joinedList.value : createdList.value,
 )
 
+const profileComplete = computed(() => isProfileComplete(user.value))
+
+const profileDisplayName = computed(() => {
+  const nick = user.value?.nickname?.trim() || ''
+  if (!nick || isDefaultNickname(nick)) return '待同步微信'
+  return nick
+})
+
 const userInitial = computed(() => {
   const name = user.value?.nickname?.trim() || ''
-  return name ? name.slice(0, 1) : '山'
+  if (!name || isDefaultNickname(name)) return '山'
+  return name.slice(0, 1)
 })
 
 async function loadData(force = false) {
@@ -216,7 +229,18 @@ function getProgressPercent(item: ActivitySummary): number {
   return Math.min(100, Math.round((item.confirmed_count / item.max_participants) * 100))
 }
 
+function requireProfile(tip: string, action: () => void): boolean {
+  if (isProfileComplete(user.value)) return true
+  profileReasonTip.value = tip
+  pendingAfterProfile = action
+  showProfile.value = true
+  return false
+}
+
 function goCreate() {
+  if (!requireProfile('发起活动前请先同步微信头像与昵称，方便队友认出你。', () => {
+    uni.navigateTo({ url: '/pages/create/index' })
+  })) return
   uni.navigateTo({ url: '/pages/create/index' })
 }
 
@@ -229,24 +253,38 @@ function goManage(id: string) {
 }
 
 function onPickCloneActivity() {
-  const list = createdList.value.slice(0, 6)
-  uni.showActionSheet({
-    itemList: list.map((a) => a.title),
-    success: (res) => {
-      const target = list[res.tapIndex]
-      if (target) {
-        uni.navigateTo({
-          url: `/pages/create/index?mode=clone&id=${encodeURIComponent(target._id)}`,
-        })
-      }
-    },
-  })
+  const doPick = () => {
+    const list = createdList.value.slice(0, 6)
+    uni.showActionSheet({
+      itemList: list.map((a) => a.title),
+      success: (res) => {
+        const target = list[res.tapIndex]
+        if (target) {
+          uni.navigateTo({
+            url: `/pages/create/index?mode=clone&id=${encodeURIComponent(target._id)}`,
+          })
+        }
+      },
+    })
+  }
+  if (!requireProfile('复用活动前请先同步微信头像与昵称，方便队友认出你。', doPick)) return
+  doPick()
+}
+
+function onCloseProfile() {
+  showProfile.value = false
+  profileReasonTip.value = ''
+  pendingAfterProfile = null
 }
 
 function onProfileSaved(updated: UserProfile) {
   user.value = updated
   showProfile.value = false
+  profileReasonTip.value = ''
+  const next = pendingAfterProfile
+  pendingAfterProfile = null
   loadData(true)
+  if (next) next()
 }
 </script>
 

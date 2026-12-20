@@ -42,6 +42,8 @@ export interface Activity {
   duration_h: number
   difficulty: DifficultyLevel
   cover_image?: string
+  group_qrcode?: string
+  has_group_qrcode?: boolean
   track_images: string[]
   description: string
   extra_disclaimer: string
@@ -58,6 +60,15 @@ export interface ActivitySummary extends Activity {
   is_creator: boolean
 }
 
+export interface CarPickupStop {
+  stop_id: string
+  name: string
+  address?: string
+  lat: number
+  lng: number
+  pickup_time?: string
+}
+
 export interface Registration {
   _id: string
   activity_id: string
@@ -70,6 +81,7 @@ export interface Registration {
   pickup_point: string
   pickup_lat?: number
   pickup_lng?: number
+  assigned_stop_id?: string | null
   remark: string
   disclaimer_accepted_at: number
   status: RegistrationStatus
@@ -81,6 +93,7 @@ export interface Registration {
     departure_lat?: number
     departure_lng?: number
     departure_time: string
+    pickup_stops?: CarPickupStop[]
     car_note: string
   } | null
   created_at: number
@@ -101,6 +114,7 @@ export interface Car {
   departure_lat?: number
   departure_lng?: number
   departure_time: string
+  pickup_stops?: CarPickupStop[]
   car_note: string
   is_locked: boolean
   status: 'ACTIVE' | 'INACTIVE'
@@ -136,6 +150,7 @@ export interface CreatorRegistrationPayload {
   departure_lat?: number
   departure_lng?: number
   departure_time?: string
+  pickup_stops?: CarPickupStop[]
   car_note?: string
 }
 
@@ -156,6 +171,7 @@ export interface ActivityPayload {
   duration_h: number
   difficulty: DifficultyLevel
   cover_image?: string
+  group_qrcode?: string
   track_images: string[]
   description: string
   extra_disclaimer: string
@@ -172,11 +188,13 @@ export interface RegistrationPayload {
   remark: string
   disclaimer_accepted: boolean
   selected_car_id?: string | null
+  selected_stop_id?: string | null
   total_passenger_seats?: number
   departure_area?: string
   departure_lat?: number
   departure_lng?: number
   departure_time?: string
+  pickup_stops?: CarPickupStop[]
   car_note?: string
 }
 

@@ -5,11 +5,35 @@ import {
   Registration,
   TRACK_PLATFORM_LABELS,
 } from '@/types/hiking'
+import { getCarPickupStops, resolvePassengerAgreedStop } from '@/utils/carStops'
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
 function pad(n: number): string {
   return String(n).padStart(2, '0')
+}
+
+export function getWeekdayLabel(dateStrOrTs: string | number): string {
+  if (typeof dateStrOrTs === 'number') {
+    const d = new Date(dateStrOrTs)
+    return Number.isNaN(d.getTime()) ? '' : WEEKDAYS[d.getDay()]
+  }
+  const clean = String(dateStrOrTs || '').trim()
+  if (!clean) return ''
+  const parsed = new Date(`${clean.replace(/-/g, '/')} 12:00:00`)
+  return Number.isNaN(parsed.getTime()) ? '' : WEEKDAYS[parsed.getDay()]
+}
+
+export function formatDateWithWeekday(dateStr: string): string {
+  const clean = String(dateStr || '').trim()
+  if (!clean) return ''
+  const w = getWeekdayLabel(clean)
+  return w ? `${clean} ${w}` : clean
+}
+
+export function isWeekendDate(dateStr: string): boolean {
+  const w = getWeekdayLabel(dateStr)
+  return w === '周六' || w === '周日'
 }
 
 export function formatShortDateTime(ts: number): string {
@@ -144,11 +168,21 @@ export function buildGroupRosterText(detail: ActivityDetail): string {
         : car.remaining_seats === 0
           ? `满座(${car.occupied_seats}/${car.total_passenger_seats})`
           : `余${car.remaining_seats}座(${car.occupied_seats}/${car.total_passenger_seats})`
-      const dep = [car.departure_area, car.departure_time].filter(Boolean).join(' ')
+      const stops = getCarPickupStops(car)
+      const dep =
+        stops.length > 1
+          ? stops.map((s, i) => `${i + 1}.${s.name}${s.pickup_time ? `(${s.pickup_time})` : ''}`).join(' → ')
+          : [car.departure_area, car.departure_time].filter(Boolean).join(' ')
       lines.push(`🚗 车${idx + 1} - ${driverLabel}(车主) | ${dep} | ${seatLabel}`)
       if (car.passengers.length > 0) {
         const pText = car.passengers
-          .map((p) => `${formatMemberName(p)}${p.pickup_point ? `(${p.pickup_point})` : ''}`)
+          .map((p) => {
+            const stop = resolvePassengerAgreedStop(p, car)
+            const stopLabel = stop
+              ? `${stop.name}${stop.pickup_time ? ` ${stop.pickup_time}` : ''}`
+              : ''
+            return `${formatMemberName(p)}${stopLabel ? `(${stopLabel})` : ''}`
+          })
           .join('、')
         lines.push(`   └ ${pText}`)
       } else {

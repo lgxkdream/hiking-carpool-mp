@@ -55,8 +55,17 @@
         </view>
 
         <view v-if="detail.my_registration" class="my-status-strip">
-          <text class="ms-dot">●</text>
-          <text class="ms-txt">{{ myStatusText }}</text>
+          <view class="ms-left">
+            <text class="ms-dot">●</text>
+            <text class="ms-txt">{{ myStatusText }}</text>
+          </view>
+          <text
+            v-if="myAgreedStop"
+            class="ms-nav-pill"
+            @click="onNavMyAgreedStop"
+          >
+            导航去上车点 ›
+          </text>
         </view>
 
         <!-- 时间与一键导航 -->
@@ -151,6 +160,45 @@
         </text>
       </view>
 
+      <!-- 活动微信群二维码（未报名/待审/候补锁态，已确认/发起人直接解锁长按识别） -->
+      <view v-if="activity.has_group_qrcode || activity.group_qrcode" class="card section-card qr-card">
+        <view class="qr-card-head">
+          <text class="section-label no-mb">活动微信群</text>
+          <text v-if="activity.group_qrcode" class="qr-badge unlocked">已解锁</text>
+          <text v-else class="qr-badge locked">报名确认后解锁</text>
+        </view>
+
+        <view v-if="activity.group_qrcode" class="qr-unlocked-body">
+          <view class="qr-img-box" @click="previewGroupQrcode">
+            <image
+              class="qr-img"
+              :src="activity.group_qrcode"
+              mode="aspectFit"
+              show-menu-by-longpress
+            />
+          </view>
+          <view class="qr-unlocked-meta">
+            <text class="qr-unlocked-title">长按二维码识别加入活动群</text>
+            <text class="qr-unlocked-sub">点击图片可全屏放大；若群码已过期，请联系发起人更新</text>
+          </view>
+        </view>
+
+        <view v-else class="qr-locked-body">
+          <view class="qr-lock-icon">🔒</view>
+          <view class="qr-locked-meta">
+            <text class="qr-locked-title">{{ groupQrLockedTitle }}</text>
+            <text class="qr-locked-sub">为防广告打扰，仅已确认报名队友与发起人可见</text>
+          </view>
+          <text
+            v-if="!detail.my_registration && !primaryCtaDisabled"
+            class="qr-join-link"
+            @click="onPrimaryCta"
+          >
+            去报名 ›
+          </text>
+        </view>
+      </view>
+
       <!-- 分段切换：同行拼车 / 全部名单 -->
       <view class="seg-tabs">
         <view
@@ -207,6 +255,8 @@
           :activity-open="activity.status === 'OPEN'"
           @select-car="onSelectCar"
           @leave-car="onLeaveCar"
+          @switch-stop="onSwitchStop"
+          @open-driver-route="openDriverRoute"
           @remove-passenger="onDriverRemovePassenger"
           @toggle-lock="onDriverToggleLock"
         />
@@ -320,6 +370,7 @@
       :existing-car="detail.my_car"
       :submitting="submitting"
       :initial-car-id="presetCarId"
+      :initial-stop-id="presetStopId"
       @close="onCloseRegSheet"
       @open-disclaimer="showDisclaimer = true"
       @submit="onSubmitReg"
@@ -335,9 +386,46 @@
     <ProfileModal
       :visible="showProfile"
       :user="currentUser"
-      @close="showProfile = false"
+      :reason-tip="profileReasonTip"
+      @close="onCloseProfile"
       @saved="onProfileSaved"
     />
+
+    <StopPickerModal
+      :visible="stopPickerVisible"
+      :title="stopPickerTitle"
+      :subtitle="stopPickerSubtitle"
+      :stops="stopPickerStops"
+      :selected-stop-id="stopPickerSelectedId"
+      :ref-lat="stopPickerRefLat"
+      :ref-lng="stopPickerRefLng"
+      :passenger-count-by-stop="stopPickerPaxCounts"
+      :confirm-text="stopPickerConfirmText"
+      @close="stopPickerVisible = false"
+      @confirm="onConfirmStopPicker"
+    />
+
+    <!-- 报名确认后自动弹出群二维码引导 -->
+    <view v-if="showGroupQrModal && activity.group_qrcode" class="qr-modal-mask">
+      <view class="qr-modal-backdrop" @click="showGroupQrModal = false" />
+      <view class="qr-modal-card">
+        <text class="qr-modal-badge">报名已确认</text>
+        <text class="qr-modal-title">扫码进入活动微信群</text>
+        <text class="qr-modal-sub">长按下方二维码识别进群，方便接收出发与拼车通知</text>
+        <view class="qr-modal-img-wrap" @click="previewGroupQrcode">
+          <image
+            class="qr-modal-img"
+            :src="activity.group_qrcode"
+            mode="aspectFit"
+            show-menu-by-longpress
+          />
+        </view>
+        <text class="qr-modal-hint">也可点击放大，或稍后在行程详情页随时查看</text>
+        <button class="btn-primary qr-modal-btn" @click="showGroupQrModal = false">
+          我知道了
+        </button>
+      </view>
+    </view>
   </view>
 
   <view v-else class="loading-page">
@@ -358,8 +446,10 @@ import NavBar from '@/components/NavBar.vue'
 import ProfileModal from '@/components/ProfileModal.vue'
 import RegistrationSheet from '@/components/RegistrationSheet.vue'
 import RouteCover from '@/components/RouteCover.vue'
+import StopPickerModal from '@/components/StopPickerModal.vue'
 import {
   ActivityDetail,
+  CarPickupStop,
   DIFFICULTY_COLORS,
   DIFFICULTY_LABELS,
   Registration,
@@ -368,6 +458,15 @@ import {
   TRAVEL_MODE_LABELS,
   UserProfile,
 } from '@/types/hiking'
+import {
+  findNearestStopId,
+  getCarPickupStops,
+  getOccupiedCarStops,
+  getPassengerCountByStop,
+  openNativeNavigation,
+  resolvePassengerAgreedStop,
+} from '@/utils/carStops'
+import { isProfileComplete } from '@/utils/profile'
 import {
   buildGroupRosterText,
   buildShareTitle,
@@ -385,10 +484,25 @@ const loadError = ref('')
 const boardTab = ref<'carpool' | 'roster'>('carpool')
 const showRegSheet = ref(false)
 const presetCarId = ref<string | null>(null)
+const presetStopId = ref<string | null>(null)
 const showDisclaimer = ref(false)
+const showGroupQrModal = ref(false)
 const showProfile = ref(false)
+const profileReasonTip = ref('')
 const submitting = ref(false)
 const currentUser = ref<UserProfile | null>(null)
+let pendingAfterProfile: (() => void) | null = null
+
+const stopPickerVisible = ref(false)
+const stopPickerTitle = ref('')
+const stopPickerSubtitle = ref('')
+const stopPickerStops = ref<CarPickupStop[]>([])
+const stopPickerSelectedId = ref<string | null>(null)
+const stopPickerRefLat = ref(0)
+const stopPickerRefLng = ref(0)
+const stopPickerPaxCounts = ref<Record<string, number>>({})
+const stopPickerConfirmText = ref('确认')
+let stopPickerCallback: ((stopId: string) => void) | null = null
 
 const activity = computed(() => detail.value!.activity)
 const detailStatusInfo = computed(() => getDisplayStatus(activity.value))
@@ -407,6 +521,33 @@ const poolHeadCount = computed(() =>
 
 const noticeText = computed(() => detail.value?.my_registration?.driver_action_notice || '')
 
+const groupQrLockedTitle = computed(() => {
+  const st = detail.value?.my_registration?.status
+  if (st === 'PENDING_APPROVAL') return '已提交申请 · 审核通过后解锁'
+  if (st === 'WAITLIST') return '候补排队中 · 转正后自动解锁'
+  return '已配置活动微信群 · 报名确认后解锁'
+})
+
+function previewGroupQrcode() {
+  const src = detail.value?.activity.group_qrcode
+  if (!src) return
+  uni.previewImage({
+    current: src,
+    urls: [src],
+  })
+}
+
+const myAgreedStop = computed(() => {
+  const d = detail.value
+  const mr = d?.my_registration
+  if (!d || !mr || mr.status !== 'CONFIRMED' || mr.travel_mode !== 'RIDE' || !mr.car_id) {
+    return null
+  }
+  const car = d.cars.find((c) => c._id === mr.car_id)
+  if (!car) return null
+  return resolvePassengerAgreedStop(mr, car)
+})
+
 const myStatusText = computed(() => {
   const d = detail.value
   const mr = d?.my_registration
@@ -416,7 +557,10 @@ const myStatusText = computed(() => {
   const modeText = TRAVEL_MODE_LABELS[mr.travel_mode]
   if (mr.travel_mode === 'RIDE') {
     const car = d.cars.find((c) => c._id === mr.car_id)
-    return car ? `已报名 · 已上 [${car.driver_nickname}] 的车` : '已报名 · 待拼车池等待选座'
+    if (!car) return '已报名 · 待拼车池等待选座'
+    const stop = myAgreedStop.value
+    const stopLabel = stop ? ` · ${stop.name}${stop.pickup_time ? ` ${stop.pickup_time}` : ''}` : ''
+    return `已上 [${car.driver_nickname}] 的车${stopLabel}`
   }
   if (mr.travel_mode === 'DRIVE_SHARE' && d.my_car) {
     return d.my_car.is_locked
@@ -425,6 +569,11 @@ const myStatusText = computed(() => {
   }
   return `已报名 · ${modeText}（${mr.party_size}人）`
 })
+
+function onNavMyAgreedStop() {
+  if (!myAgreedStop.value) return
+  openNativeNavigation(myAgreedStop.value)
+}
 
 const primaryCtaDisabled = computed(() => {
   const d = detail.value
@@ -456,15 +605,17 @@ async function loadDetail(force = false) {
   }
 }
 
-function onRegisterWithCarFromMap(data: { carId?: string }) {
+function onRegisterWithCarFromMap(data: { carId?: string; stopId?: string }) {
   if (!data?.carId) return
   presetCarId.value = data.carId
+  presetStopId.value = data.stopId || null
   onPrimaryCta()
 }
 
 function onCloseRegSheet() {
   showRegSheet.value = false
   presetCarId.value = null
+  presetStopId.value = null
 }
 
 function openCarpoolMap() {
@@ -569,27 +720,92 @@ function goManage() {
   })
 }
 
+function requireProfile(tip: string, action: () => void): boolean {
+  if (isProfileComplete(currentUser.value)) return true
+  profileReasonTip.value = tip
+  pendingAfterProfile = action
+  showProfile.value = true
+  return false
+}
+
+function onCloseProfile() {
+  showProfile.value = false
+  profileReasonTip.value = ''
+  pendingAfterProfile = null
+}
+
 function onPrimaryCta() {
   if (primaryCtaDisabled.value) return
-  const name = currentUser.value?.nickname || ''
-  if (!detail.value?.my_registration && /^山友_[A-Z0-9]{4}$/.test(name)) {
-    showProfile.value = true
-    return
-  }
+  if (!requireProfile('报名前请先同步微信头像与昵称，方便队友和车主认出你。', () => {
+    showRegSheet.value = true
+  })) return
   showRegSheet.value = true
 }
 
 function onProfileSaved(user: UserProfile) {
   currentUser.value = user
   showProfile.value = false
-  showRegSheet.value = true
+  profileReasonTip.value = ''
+  const next = pendingAfterProfile
+  pendingAfterProfile = null
+  if (next) next()
+}
+
+function openStopPickerModal(opts: {
+  title: string
+  subtitle?: string
+  stops: CarPickupStop[]
+  selectedStopId?: string | null
+  refLat?: number
+  refLng?: number
+  paxCounts?: Record<string, number>
+  confirmText?: string
+  onConfirm: (stopId: string) => void
+}) {
+  stopPickerTitle.value = opts.title
+  stopPickerSubtitle.value = opts.subtitle || ''
+  stopPickerStops.value = opts.stops
+  stopPickerSelectedId.value = opts.selectedStopId || opts.stops[0]?.stop_id || null
+  stopPickerRefLat.value = opts.refLat || 0
+  stopPickerRefLng.value = opts.refLng || 0
+  stopPickerPaxCounts.value = opts.paxCounts || {}
+  stopPickerConfirmText.value = opts.confirmText || '确认'
+  stopPickerCallback = opts.onConfirm
+  stopPickerVisible.value = true
+}
+
+function onConfirmStopPicker(stopId: string) {
+  stopPickerVisible.value = false
+  const cb = stopPickerCallback
+  stopPickerCallback = null
+  if (cb) cb(stopId)
+}
+
+function openDriverRoute(carId: string) {
+  if (!detail.value) return
+  const car = detail.value.cars.find((c) => c._id === carId)
+  if (!car) return
+  const occupied = getOccupiedCarStops(car)
+  if (occupied.length === 0) {
+    openNativeNavigation({
+      lat: detail.value.activity.meeting_lat,
+      lng: detail.value.activity.meeting_lng,
+      name: detail.value.activity.meeting_point_name,
+      address: detail.value.activity.meeting_address,
+    })
+    return
+  }
+  uni.navigateTo({
+    url: `/pages/driver-route/index?activityId=${encodeURIComponent(detail.value.activity._id)}&carId=${encodeURIComponent(carId)}`,
+  })
 }
 
 async function onSubmitReg(payload: RegistrationPayload) {
   if (!detail.value) return
+  const wasRegistered = Boolean(detail.value.my_registration)
   submitting.value = true
   try {
-    if (detail.value.my_registration) {
+    if (wasRegistered && detail.value.my_registration) {
       detail.value = await api.updateRegistration(detail.value.my_registration._id, payload)
       uni.showToast({ title: '已更新出行信息', icon: 'success' })
     } else {
@@ -604,6 +820,9 @@ async function onSubmitReg(payload: RegistrationPayload) {
               : '报名成功',
         icon: 'success',
       })
+      if (st === 'CONFIRMED' && detail.value.activity.group_qrcode) {
+        showGroupQrModal.value = true
+      }
     }
     showRegSheet.value = false
     presetCarId.value = null
@@ -628,18 +847,66 @@ async function onCancelReg() {
   }
 }
 
-async function onSelectCar(carId: string) {
+async function doSelectCarWithStop(carId: string, stopId?: string | null) {
   if (!detail.value?.my_registration) return
   uni.showLoading({ title: '正在占座...' })
   try {
-    detail.value = await api.selectCar(detail.value.my_registration._id, carId)
-    uni.showToast({ title: '上车成功！', icon: 'success' })
+    detail.value = await api.selectCar(detail.value.my_registration._id, carId, stopId)
+    uni.showToast({ title: '已确认上车点！', icon: 'success' })
   } catch (err: any) {
     uni.showToast({ title: err.message || '选座失败', icon: 'none' })
     await loadDetail(true)
   } finally {
     uni.hideLoading()
   }
+}
+
+async function onSelectCar(carId: string) {
+  if (!detail.value?.my_registration) return
+  const run = async () => {
+    const car = detail.value?.cars.find((c) => c._id === carId)
+    if (!car || !detail.value?.my_registration) return
+    const stops = getCarPickupStops(car)
+    if (stops.length <= 1) {
+      await doSelectCarWithStop(carId, stops[0]?.stop_id || null)
+      return
+    }
+    const mr = detail.value.my_registration
+    openStopPickerModal({
+      title: '选择你的上车点',
+      subtitle: `${car.driver_nickname} 的车共有 ${stops.length} 个顺路上车点，请选 1 站`,
+      stops,
+      selectedStopId: findNearestStopId(stops, mr.pickup_lat, mr.pickup_lng),
+      refLat: mr.pickup_lat,
+      refLng: mr.pickup_lng,
+      paxCounts: getPassengerCountByStop(car),
+      confirmText: '选这站并上车',
+      onConfirm: (stopId) => {
+        doSelectCarWithStop(carId, stopId)
+      },
+    })
+  }
+  if (!requireProfile('选车前请先同步微信头像与昵称，方便车主认出你。', run)) return
+  await run()
+}
+
+function onSwitchStop(carId: string) {
+  if (!detail.value?.my_registration) return
+  const car = detail.value.cars.find((c) => c._id === carId)
+  if (!car) return
+  const stops = getCarPickupStops(car)
+  const mr = detail.value.my_registration
+  openStopPickerModal({
+    title: '切换约定上车点',
+    subtitle: '换站不会影响你的座位，车主导航将自动同步更新',
+    stops,
+    selectedStopId: mr.assigned_stop_id || stops[0]?.stop_id,
+    paxCounts: getPassengerCountByStop(car),
+    confirmText: '确认换到此站',
+    onConfirm: (stopId) => {
+      doSelectCarWithStop(carId, stopId)
+    },
+  })
 }
 
 async function onLeaveCar() {
@@ -659,16 +926,40 @@ async function onLeaveCar() {
   })
 }
 
-async function onDriverPick(p: Registration) {
+async function doDriverPick(p: Registration, assignedStopId?: string | null) {
   const myCar = detail.value?.my_car
   if (!myCar) return
   try {
-    detail.value = await api.driverPickPassenger(myCar._id, p._id)
+    detail.value = await api.driverPickPassenger(myCar._id, p._id, assignedStopId)
     uni.showToast({ title: `已接 ${p.user_nickname} 上车`, icon: 'success' })
   } catch (err: any) {
     uni.showToast({ title: err.message || '操作失败', icon: 'none' })
     await loadDetail(true)
   }
+}
+
+async function onDriverPick(p: Registration) {
+  const myCar = detail.value?.my_car
+  if (!myCar) return
+  const stops = getCarPickupStops(myCar)
+  if (stops.length <= 1) {
+    await doDriverPick(p, stops[0]?.stop_id || null)
+    return
+  }
+  const nearestId = findNearestStopId(stops, p.pickup_lat, p.pickup_lng)
+  openStopPickerModal({
+    title: `安排 ${p.user_nickname} 的上车点`,
+    subtitle: `已按距离自动推荐离 TA 期望点（${p.pickup_point || '未知'}）最近的站点`,
+    stops,
+    selectedStopId: nearestId,
+    refLat: p.pickup_lat,
+    refLng: p.pickup_lng,
+    paxCounts: getPassengerCountByStop(myCar),
+    confirmText: '确认并接 TA 上车',
+    onConfirm: (stopId) => {
+      doDriverPick(p, stopId)
+    },
+  })
 }
 
 async function onDriverRemovePassenger(carId: string, passengerRegId: string, nickname: string) {
@@ -830,12 +1121,31 @@ async function onDismissNotice() {
 
 .my-status-strip {
   margin-top: 16rpx;
-  display: inline-flex;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  background-color: $color-moss-light;
+  border-radius: 20rpx;
+  padding: 12rpx 20rpx;
+}
+
+.ms-left {
+  display: flex;
   align-items: center;
   gap: 10rpx;
-  background-color: $color-moss-light;
-  border-radius: 999rpx;
-  padding: 8rpx 20rpx;
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-nav-pill {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $color-moss;
+  background-color: #ffffff;
+  padding: 6rpx 16rpx;
+  border-radius: $radius-pill;
+  flex-shrink: 0;
 }
 
 .ms-dot {
@@ -1054,6 +1364,198 @@ async function onDismissNotice() {
   color: $color-accent;
   margin-top: 14rpx;
   font-weight: 600;
+}
+
+.qr-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+
+.qr-badge {
+  font-size: 20rpx;
+  font-weight: 700;
+  padding: 4rpx 14rpx;
+  border-radius: $radius-pill;
+}
+
+.qr-badge.unlocked {
+  background-color: $color-moss-light;
+  color: $color-moss;
+}
+
+.qr-badge.locked {
+  background-color: $color-surface-soft;
+  color: $color-text-muted;
+}
+
+.qr-unlocked-body {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+}
+
+.qr-img-box {
+  width: 180rpx;
+  height: 180rpx;
+  border-radius: 16rpx;
+  border: 1rpx solid $color-border;
+  background-color: #ffffff;
+  overflow: hidden;
+  flex-shrink: 0;
+  padding: 8rpx;
+  box-sizing: border-box;
+}
+
+.qr-img {
+  width: 100%;
+  height: 100%;
+}
+
+.qr-unlocked-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.qr-unlocked-title {
+  display: block;
+  font-size: 27rpx;
+  font-weight: 700;
+  color: $color-text;
+}
+
+.qr-unlocked-sub {
+  display: block;
+  font-size: 22rpx;
+  color: $color-text-muted;
+  margin-top: 8rpx;
+  line-height: 1.5;
+}
+
+.qr-locked-body {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 18rpx;
+  background-color: $color-bg;
+  border: 1rpx dashed $color-border;
+}
+
+.qr-lock-icon {
+  font-size: 32rpx;
+  flex-shrink: 0;
+}
+
+.qr-locked-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.qr-locked-title {
+  display: block;
+  font-size: 25rpx;
+  font-weight: 700;
+  color: $color-text;
+}
+
+.qr-locked-sub {
+  display: block;
+  font-size: 21rpx;
+  color: $color-text-muted;
+  margin-top: 4rpx;
+}
+
+.qr-join-link {
+  font-size: 23rpx;
+  font-weight: 700;
+  color: $color-accent;
+  flex-shrink: 0;
+}
+
+.qr-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 960;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40rpx;
+}
+
+.qr-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(12, 28, 22, 0.56);
+}
+
+.qr-modal-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 600rpx;
+  background-color: #ffffff;
+  border-radius: 32rpx;
+  padding: 36rpx 32rpx 32rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  box-shadow: 0 20rpx 60rpx rgba(12, 34, 26, 0.22);
+}
+
+.qr-modal-badge {
+  font-size: 21rpx;
+  font-weight: 700;
+  color: $color-moss;
+  background-color: $color-moss-light;
+  padding: 6rpx 18rpx;
+  border-radius: $radius-pill;
+  margin-bottom: 14rpx;
+}
+
+.qr-modal-title {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: $color-text;
+}
+
+.qr-modal-sub {
+  font-size: 23rpx;
+  color: $color-text-secondary;
+  margin-top: 8rpx;
+  line-height: 1.5;
+}
+
+.qr-modal-img-wrap {
+  width: 400rpx;
+  height: 400rpx;
+  margin: 24rpx 0 16rpx;
+  padding: 16rpx;
+  border-radius: 22rpx;
+  border: 1.5rpx solid $color-border;
+  background-color: #ffffff;
+  box-sizing: border-box;
+}
+
+.qr-modal-img {
+  width: 100%;
+  height: 100%;
+}
+
+.qr-modal-hint {
+  font-size: 21rpx;
+  color: $color-text-muted;
+  margin-bottom: 24rpx;
+}
+
+.qr-modal-btn {
+  width: 100%;
+  height: 84rpx;
+  line-height: 84rpx;
+  font-size: 28rpx;
 }
 
 .seg-tabs {

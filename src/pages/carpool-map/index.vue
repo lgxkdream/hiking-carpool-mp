@@ -108,6 +108,18 @@
           </view>
         </view>
 
+        <view v-if="focusedCarStops.length > 1" class="stop-chips-row">
+          <view
+            v-for="(s, sIdx) in focusedCarStops"
+            :key="s.stop_id"
+            class="stop-chip"
+            :class="focusedStopId === s.stop_id ? 'active' : ''"
+            @click="focusedStopId = s.stop_id"
+          >
+            <text>{{ sIdx + 1 }}.{{ s.name }}{{ s.pickup_time ? ` ${s.pickup_time}` : '' }}</text>
+          </view>
+        </view>
+
         <view class="dist-row">
           <text v-if="focusedCarDistToMe" class="dist-chip">距你上车点约 {{ focusedCarDistToMe }}</text>
           <text v-if="focusedCarDistToMeeting" class="dist-chip">距集合点约 {{ focusedCarDistToMeeting }}</text>
@@ -128,18 +140,26 @@
             </button>
           </template>
           <template v-else-if="isMyCar(focusedCar)">
-            <view class="info-pill-btn">
-              <text>这是你的车 · 余 {{ focusedCar.remaining_seats }} 座</text>
-            </view>
+            <button
+              class="btn-primary action-main"
+              @click="openDriverRouteFromMap(focusedCar)"
+            >
+              {{
+                getOccupiedCount(focusedCar) > 0
+                  ? `接人路线与导航（${getOccupiedCount(focusedCar)}站）`
+                  : '导航去徒步集合点'
+              }}
+            </button>
           </template>
           <template v-else-if="canActAsPassenger">
-            <button
-              v-if="detail?.my_registration?.car_id === focusedCar._id"
-              class="btn-primary action-main is-onboard"
-              disabled
-            >
-              已在这辆车上
-            </button>
+            <template v-if="detail?.my_registration?.car_id === focusedCar._id">
+              <button
+                class="btn-primary action-main"
+                @click="onNavAgreedStopOnMap(focusedCar)"
+              >
+                导航去约定上车点
+              </button>
+            </template>
             <button
               v-else
               class="btn-primary action-main"
@@ -260,6 +280,28 @@
         </view>
       </view>
     </view>
+
+    <ProfileModal
+      :visible="showProfile"
+      :user="currentUser"
+      :reason-tip="profileReasonTip"
+      @close="onCloseProfile"
+      @saved="onProfileSaved"
+    />
+
+    <StopPickerModal
+      :visible="stopPickerVisible"
+      :title="stopPickerTitle"
+      :subtitle="stopPickerSubtitle"
+      :stops="stopPickerStops"
+      :selected-stop-id="stopPickerSelectedId"
+      :ref-lat="stopPickerRefLat"
+      :ref-lng="stopPickerRefLng"
+      :passenger-count-by-stop="stopPickerPaxCounts"
+      :confirm-text="stopPickerConfirmText"
+      @close="stopPickerVisible = false"
+      @confirm="onConfirmStopPicker"
+    />
   </view>
 </template>
 
@@ -268,13 +310,25 @@ import { computed, getCurrentInstance, ref } from 'vue'
 import { onLoad, onReady, onShow } from '@dcloudio/uni-app'
 import { api } from '@/api'
 import NavBar from '@/components/NavBar.vue'
-import { ActivityDetail, Car, Registration } from '@/types/hiking'
+import ProfileModal from '@/components/ProfileModal.vue'
+import StopPickerModal from '@/components/StopPickerModal.vue'
+import { ActivityDetail, Car, CarPickupStop, Registration, UserProfile } from '@/types/hiking'
+import {
+  findNearestStopId,
+  getCarPickupStops,
+  getOccupiedCarStops,
+  getPassengerCountByStop,
+  openNativeNavigation,
+  resolvePassengerAgreedStop,
+} from '@/utils/carStops'
 import { formatMemberName, isDeadlinePassed } from '@/utils/format'
 import { calcDistanceKm, formatDistance, isValidCoord } from '@/utils/geo'
+import { isProfileComplete } from '@/utils/profile'
 
 interface MarkerMeta {
   type: 'meeting' | 'car' | 'passenger' | 'me'
   id?: string
+  stopId?: string
 }
 
 const instance = getCurrentInstance()
@@ -287,12 +341,29 @@ const pickupLngParam = ref(0)
 const initialCarIdParam = ref('')
 
 const detail = ref<ActivityDetail | null>(null)
+const currentUser = ref<UserProfile | null>(null)
+const showProfile = ref(false)
+const profileReasonTip = ref('')
+let pendingAfterProfile: (() => void) | null = null
+
+const stopPickerVisible = ref(false)
+const stopPickerTitle = ref('')
+const stopPickerSubtitle = ref('')
+const stopPickerStops = ref<CarPickupStop[]>([])
+const stopPickerSelectedId = ref<string | null>(null)
+const stopPickerRefLat = ref(0)
+const stopPickerRefLng = ref(0)
+const stopPickerPaxCounts = ref<Record<string, number>>({})
+const stopPickerConfirmText = ref('确认')
+let stopPickerCallback: ((stopId: string) => void) | null = null
+
 const filterTab = ref<'all' | 'cars' | 'passengers'>('all')
 const initializedFilter = ref(false)
 const submitting = ref(false)
 
 const focusedType = ref<'car' | 'passenger' | null>(null)
 const focusedId = ref('')
+const focusedStopId = ref('')
 const selectedPassengerIds = ref<string[]>([])
 
 const centerLat = ref(39.9923)
@@ -382,6 +453,38 @@ const focusedCarIndex = computed(() => {
   if (!focusedCar.value || !detail.value) return -1
   return detail.value.cars.findIndex((c) => c._id === focusedCar.value!._id)
 })
+
+const focusedCarStops = computed<CarPickupStop[]>(() => {
+  if (!focusedCar.value) return []
+  return getCarPickupStops(focusedCar.value)
+})
+
+function getOccupiedCount(car: Car): number {
+  return getOccupiedCarStops(car).length
+}
+
+function openDriverRouteFromMap(car: Car) {
+  if (!detail.value) return
+  if (getOccupiedCount(car) === 0) {
+    openNativeNavigation({
+      lat: detail.value.activity.meeting_lat,
+      lng: detail.value.activity.meeting_lng,
+      name: detail.value.activity.meeting_point_name,
+      address: detail.value.activity.meeting_address,
+    })
+    return
+  }
+  uni.navigateTo({
+    url: `/pages/driver-route/index?activityId=${encodeURIComponent(detail.value.activity._id)}&carId=${encodeURIComponent(car._id)}`,
+  })
+}
+
+function onNavAgreedStopOnMap(car: Car) {
+  const mr = detail.value?.my_registration
+  if (!mr) return
+  const stop = resolvePassengerAgreedStop(mr, car)
+  if (stop) openNativeNavigation(stop)
+}
 
 const focusedPassenger = computed<Registration | null>(() => {
   if (focusedType.value !== 'passenger' || !focusedId.value) return null
@@ -528,10 +631,8 @@ const markers = computed<any[]>(() => {
       : d.cars
 
   carsToShow.forEach((car) => {
-    if (!isValidCoord(car.departure_lat, car.departure_lng)) return
     const idx = d.cars.findIndex((x) => x._id === car._id)
-    const id = nextId++
-    markerMetaMap.set(id, { type: 'car', id: car._id })
+    const carStops = getCarPickupStops(car)
     const isFocused = focusedType.value === 'car' && focusedId.value === car._id
     const mine = isMyCar(car)
     const unavailable = car.is_locked || car.remaining_seats < 1
@@ -540,31 +641,41 @@ const markers = computed<any[]>(() => {
       : car.remaining_seats > 0
         ? `余${car.remaining_seats}座`
         : '已满'
-    const iconPath = isFocused
-      ? '/static/map/pin_selected.png'
-      : unavailable && !mine
-        ? '/static/map/pin_car_muted.png'
-        : '/static/map/pin_car.png'
 
-    list.push({
-      id,
-      latitude: car.departure_lat,
-      longitude: car.departure_lng,
-      iconPath,
-      width: isFocused ? 38 : 32,
-      height: isFocused ? 38 : 32,
-      anchor: { x: 0.5, y: 0.5 },
-      zIndex: isFocused ? 20 : mine ? 15 : 8,
-      callout: {
-        content: `${idx + 1}号车${mine ? '(我)' : ''} · ${seatTxt}`,
-        color: isFocused ? '#141A17' : '#FFFFFF',
-        fontSize: 12,
-        borderRadius: 14,
-        bgColor: isFocused ? '#F2A94B' : unavailable && !mine ? '#6E7A75' : '#1C5C47',
-        padding: 6,
-        display: 'ALWAYS',
-        textAlign: 'center',
-      },
+    carStops.forEach((stop, sIdx) => {
+      if (!isValidCoord(stop.lat, stop.lng)) return
+      const id = nextId++
+      markerMetaMap.set(id, { type: 'car', id: car._id, stopId: stop.stop_id })
+      const stopFocused = isFocused && (!focusedStopId.value || focusedStopId.value === stop.stop_id)
+      const iconPath = stopFocused
+        ? '/static/map/pin_selected.png'
+        : unavailable && !mine
+          ? '/static/map/pin_car_muted.png'
+          : '/static/map/pin_car.png'
+      const label =
+        carStops.length > 1
+          ? `${idx + 1}号车·站${sIdx + 1}${mine ? '(我)' : ''} ${seatTxt}`
+          : `${idx + 1}号车${mine ? '(我)' : ''} · ${seatTxt}`
+      list.push({
+        id,
+        latitude: stop.lat,
+        longitude: stop.lng,
+        iconPath,
+        width: stopFocused ? 38 : 32,
+        height: stopFocused ? 38 : 32,
+        anchor: { x: 0.5, y: 0.5 },
+        zIndex: stopFocused ? 20 : mine ? 15 : 8,
+        callout: {
+          content: label,
+          color: stopFocused ? '#141A17' : '#FFFFFF',
+          fontSize: 11,
+          borderRadius: 14,
+          bgColor: stopFocused ? '#F2A94B' : unavailable && !mine ? '#6E7A75' : '#1C5C47',
+          padding: 5,
+          display: 'ALWAYS',
+          textAlign: 'center',
+        },
+      })
     })
   })
 
@@ -624,27 +735,23 @@ const polylines = computed<any[]>(() => {
 
   const lines: any[] = []
 
-  // 1) 选中车辆时的顺路方向虚线：车主出发点 → 已上车乘客 → 集合点
-  if (focusedCar.value && isValidCoord(focusedCar.value.departure_lat, focusedCar.value.departure_lng)) {
-    const c = focusedCar.value
-    const onboard = sortByDistFromOrigin(
-      c.departure_lat!,
-      c.departure_lng!,
-      c.passengers
-        .filter((p) => isValidCoord(p.pickup_lat, p.pickup_lng))
-        .map((p) => ({ lat: p.pickup_lat!, lng: p.pickup_lng! })),
+  // 1) 选中车辆时的顺路方向虚线：车辆全部有序上车点 → 集合点
+  if (focusedCar.value) {
+    const validStops = getCarPickupStops(focusedCar.value).filter((s) =>
+      isValidCoord(s.lat, s.lng),
     )
-    lines.push({
-      points: [
-        { latitude: c.departure_lat!, longitude: c.departure_lng! },
-        ...onboard.map((pt) => ({ latitude: pt.lat, longitude: pt.lng })),
-        { latitude: act.meeting_lat, longitude: act.meeting_lng },
-      ],
-      color: '#1C5C47CC',
-      width: 5,
-      dottedLine: true,
-      arrowLine: true,
-    })
+    if (validStops.length > 0) {
+      lines.push({
+        points: [
+          ...validStops.map((pt) => ({ latitude: pt.lat, longitude: pt.lng })),
+          { latitude: act.meeting_lat, longitude: act.meeting_lng },
+        ],
+        color: '#1C5C47CC',
+        width: 5,
+        dottedLine: true,
+        arrowLine: true,
+      })
+    }
   }
 
   // 2) 车主多选待拼车山友 / 单点预览山友时，画出琥珀色拟接人顺路虚线
@@ -700,7 +807,7 @@ function fitAllPoints() {
 async function loadData(force = false) {
   if (!activityId.value) return
   try {
-    await api.ensureSession()
+    currentUser.value = await api.ensureSession()
     detail.value = await api.getActivityDetail(activityId.value, { force })
     const act = detail.value.activity
     if (isValidCoord(act.meeting_lat, act.meeting_lng)) {
@@ -770,6 +877,7 @@ function switchFilter(tab: 'all' | 'cars' | 'passengers') {
 function clearFocus() {
   focusedType.value = null
   focusedId.value = ''
+  focusedStopId.value = ''
 }
 
 function onMapTap() {
@@ -783,9 +891,11 @@ function onMarkerTap(e: any) {
   if (meta.type === 'car' && meta.id) {
     focusedType.value = 'car'
     focusedId.value = meta.id
+    focusedStopId.value = meta.stopId || ''
   } else if (meta.type === 'passenger' && meta.id) {
     focusedType.value = 'passenger'
     focusedId.value = meta.id
+    focusedStopId.value = ''
   } else {
     clearFocus()
   }
@@ -853,24 +963,91 @@ function isCarSelectableUnregistered(car: Car): boolean {
   return !car.is_locked && car.remaining_seats >= 1
 }
 
+function requireProfile(tip: string, action: () => void): boolean {
+  if (isProfileComplete(currentUser.value)) return true
+  profileReasonTip.value = tip
+  pendingAfterProfile = action
+  showProfile.value = true
+  return false
+}
+
+function onCloseProfile() {
+  showProfile.value = false
+  profileReasonTip.value = ''
+  pendingAfterProfile = null
+}
+
+function onProfileSaved(updated: UserProfile) {
+  currentUser.value = updated
+  showProfile.value = false
+  profileReasonTip.value = ''
+  const next = pendingAfterProfile
+  pendingAfterProfile = null
+  if (next) next()
+}
+
+function openStopPickerModal(opts: {
+  title: string
+  subtitle?: string
+  stops: CarPickupStop[]
+  selectedStopId?: string | null
+  refLat?: number
+  refLng?: number
+  paxCounts?: Record<string, number>
+  confirmText?: string
+  onConfirm: (stopId: string) => void
+}) {
+  stopPickerTitle.value = opts.title
+  stopPickerSubtitle.value = opts.subtitle || ''
+  stopPickerStops.value = opts.stops
+  stopPickerSelectedId.value = opts.selectedStopId || opts.stops[0]?.stop_id || null
+  stopPickerRefLat.value = opts.refLat || 0
+  stopPickerRefLng.value = opts.refLng || 0
+  stopPickerPaxCounts.value = opts.paxCounts || {}
+  stopPickerConfirmText.value = opts.confirmText || '确认'
+  stopPickerCallback = opts.onConfirm
+  stopPickerVisible.value = true
+}
+
+function onConfirmStopPicker(stopId: string) {
+  stopPickerVisible.value = false
+  const cb = stopPickerCallback
+  stopPickerCallback = null
+  if (cb) cb(stopId)
+}
+
 function confirmPickCarMode(car: Car) {
   if (!isCarSelectableInPickMode(car)) return
-  uni.$emit('carpool-map:pick-car', { carId: car._id })
+  const stops = getCarPickupStops(car)
+  const chosenStopId =
+    focusedStopId.value && stops.some((s) => s.stop_id === focusedStopId.value)
+      ? focusedStopId.value
+      : findNearestStopId(stops, myPickupLat.value, myPickupLng.value)
+  uni.$emit('carpool-map:pick-car', { carId: car._id, stopId: chosenStopId })
   uni.navigateBack()
 }
 
 function onRegisterWithCar(car: Car) {
   if (!isCarSelectableUnregistered(car)) return
-  uni.$emit('carpool-map:register-with-car', { carId: car._id })
-  uni.navigateBack()
+  const doEmit = () => {
+    const stops = getCarPickupStops(car)
+    const chosenStopId =
+      focusedStopId.value && stops.some((s) => s.stop_id === focusedStopId.value)
+        ? focusedStopId.value
+        : stops[0]?.stop_id
+    uni.$emit('carpool-map:register-with-car', { carId: car._id, stopId: chosenStopId })
+    uni.navigateBack()
+  }
+  if (!requireProfile('报名前请先同步微信头像与昵称，方便队友和车主认出你。', doEmit)) return
+  doEmit()
 }
 
-async function onSelectCarDirect(car: Car) {
+async function doSelectCarDirect(car: Car, stopId?: string | null) {
   const mr = detail.value?.my_registration
-  if (!mr || !isCarSelectableAsPassenger(car)) return
+  if (!mr) return
   submitting.value = true
   try {
-    detail.value = await api.selectCar(mr._id, car._id)
+    detail.value = await api.selectCar(mr._id, car._id, stopId)
     uni.showToast({ title: '上车成功！', icon: 'success' })
   } catch (err: any) {
     uni.showToast({ title: err.message || '选座失败', icon: 'none' })
@@ -878,6 +1055,37 @@ async function onSelectCarDirect(car: Car) {
   } finally {
     submitting.value = false
   }
+}
+
+async function onSelectCarDirect(car: Car) {
+  const mr = detail.value?.my_registration
+  if (!mr || !isCarSelectableAsPassenger(car)) return
+  const run = () => {
+    const stops = getCarPickupStops(car)
+    if (stops.length <= 1) {
+      doSelectCarDirect(car, stops[0]?.stop_id || null)
+      return
+    }
+    const presetStop =
+      focusedStopId.value && stops.some((s) => s.stop_id === focusedStopId.value)
+        ? focusedStopId.value
+        : findNearestStopId(stops, mr.pickup_lat, mr.pickup_lng)
+    openStopPickerModal({
+      title: '选择你的上车点',
+      subtitle: `${car.driver_nickname} 的车有 ${stops.length} 个上车点`,
+      stops,
+      selectedStopId: presetStop,
+      refLat: mr.pickup_lat,
+      refLng: mr.pickup_lng,
+      paxCounts: getPassengerCountByStop(car),
+      confirmText: '选这站并上车',
+      onConfirm: (stopId) => {
+        doSelectCarDirect(car, stopId)
+      },
+    })
+  }
+  if (!requireProfile('选车前请先同步微信头像与昵称，方便车主认出你。', run)) return
+  run()
 }
 
 function toggleSelectPassenger(p: Registration) {
@@ -901,11 +1109,12 @@ function clearSelectedPassengers() {
   selectedPassengerIds.value = []
 }
 
-async function onQuickPickSingle(p: Registration) {
+async function doQuickPickSingle(p: Registration, assignedStopId?: string | null) {
   if (!myCar.value) return
   submitting.value = true
   try {
-    detail.value = await api.driverPickPassengers(myCar.value._id, [p._id])
+    const assignments = assignedStopId ? { [p._id]: assignedStopId } : undefined
+    detail.value = await api.driverPickPassengers(myCar.value._id, [p._id], assignments)
     clearFocus()
     uni.showToast({ title: `已接 ${p.user_nickname} 上车`, icon: 'success' })
   } catch (err: any) {
@@ -916,21 +1125,74 @@ async function onQuickPickSingle(p: Registration) {
   }
 }
 
+async function onQuickPickSingle(p: Registration) {
+  if (!myCar.value) return
+  const stops = getCarPickupStops(myCar.value)
+  if (stops.length <= 1) {
+    await doQuickPickSingle(p, stops[0]?.stop_id || null)
+    return
+  }
+  const nearestId = findNearestStopId(stops, p.pickup_lat, p.pickup_lng)
+  openStopPickerModal({
+    title: `安排 ${p.user_nickname} 的上车点`,
+    subtitle: `已自动推荐离 TA 期望点（${p.pickup_point || '未知'}）最近的站点`,
+    stops,
+    selectedStopId: nearestId,
+    refLat: p.pickup_lat,
+    refLng: p.pickup_lng,
+    paxCounts: getPassengerCountByStop(myCar.value),
+    confirmText: '确认并接 TA 上车',
+    onConfirm: (stopId) => {
+      doQuickPickSingle(p, stopId)
+    },
+  })
+}
+
 async function onBatchPickPassengers() {
   if (!myCar.value || selectedPassengerIds.value.length === 0) return
-  const count = selectedPassengerIds.value.length
-  submitting.value = true
-  try {
-    detail.value = await api.driverPickPassengers(myCar.value._id, selectedPassengerIds.value)
-    selectedPassengerIds.value = []
-    clearFocus()
-    uni.showToast({ title: `已接 ${count} 位山友上车`, icon: 'success' })
-  } catch (err: any) {
-    uni.showToast({ title: err.message || '批量接人失败', icon: 'none' })
-    await loadData(true)
-  } finally {
-    submitting.value = false
+  const stops = getCarPickupStops(myCar.value)
+  const assignments: Record<string, string> = {}
+  const summaryLines: string[] = []
+  for (const p of selectedPassengers.value) {
+    const sid = findNearestStopId(stops, p.pickup_lat, p.pickup_lng)
+    assignments[p._id] = sid
+    const st = stops.find((s) => s.stop_id === sid) || stops[0]
+    summaryLines.push(`${p.user_nickname} → ${st.name}`)
   }
+
+  const doBatch = async () => {
+    if (!myCar.value) return
+    const count = selectedPassengerIds.value.length
+    submitting.value = true
+    try {
+      detail.value = await api.driverPickPassengers(
+        myCar.value._id,
+        selectedPassengerIds.value,
+        assignments,
+      )
+      selectedPassengerIds.value = []
+      clearFocus()
+      uni.showToast({ title: `已接 ${count} 位山友上车`, icon: 'success' })
+    } catch (err: any) {
+      uni.showToast({ title: err.message || '批量接人失败', icon: 'none' })
+      await loadData(true)
+    } finally {
+      submitting.value = false
+    }
+  }
+
+  if (stops.length > 1) {
+    uni.showModal({
+      title: '确认批量接人分配',
+      content: `已按最近距离自动分配上车点：\n${summaryLines.join('\n')}`,
+      confirmText: '一键接上车',
+      success: (res) => {
+        if (res.confirm) doBatch()
+      },
+    })
+    return
+  }
+  await doBatch()
 }
 </script>
 
@@ -1006,6 +1268,29 @@ async function onBatchPickPassengers() {
   border-radius: $radius-pill;
   background-color: rgba(250, 239, 226, 0.95);
   border: 1rpx solid #ecd0aa;
+}
+
+.stop-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 12rpx;
+}
+
+.stop-chip {
+  padding: 6rpx 14rpx;
+  border-radius: $radius-pill;
+  background-color: $color-bg;
+  border: 1rpx solid $color-border;
+  font-size: 21rpx;
+  color: $color-text-secondary;
+  font-weight: 600;
+}
+
+.stop-chip.active {
+  background-color: $color-moss-light;
+  border-color: $color-moss;
+  color: $color-moss;
 }
 
 .missing-txt {

@@ -13,10 +13,12 @@ const {
 const db = uniCloud.database()
 const usersCol = db.collection('hiking_users')
 
+const DEFAULT_NICKNAME_RE = /^山友_[A-Z0-9]{4}$/
+
 function formatUser(doc) {
   return {
     openid: doc.openid,
-    nickname: doc.nickname || '徒步山友',
+    nickname: doc.nickname || '',
     avatar_url: doc.avatar_url || '',
     created_at: doc.created_at || Date.now(),
     updated_at: doc.updated_at || Date.now(),
@@ -42,10 +44,9 @@ module.exports = {
     let userDoc = queryRes.data && queryRes.data[0]
 
     if (!userDoc) {
-      const suffix = openid.slice(-4).toUpperCase()
       const newDoc = {
         openid,
-        nickname: `山友_${suffix}`,
+        nickname: '',
         avatar_url: '',
         created_at: now,
         updated_at: now,
@@ -77,7 +78,7 @@ module.exports = {
         errCode: 0,
         data: {
           openid,
-          nickname: `山友_${openid.slice(-4).toUpperCase()}`,
+          nickname: '',
           avatar_url: '',
           created_at: Date.now(),
           updated_at: Date.now(),
@@ -99,8 +100,11 @@ module.exports = {
     const nickname = String(params.nickname || '').trim().slice(0, 20)
     const avatarUrl = String(params.avatar_url || '').trim()
 
-    if (!nickname) {
-      return { errCode: 'INVALID_PARAM', errMsg: '请输入昵称' }
+    if (!avatarUrl) {
+      return { errCode: 'INVALID_PARAM', errMsg: '请先同步微信头像' }
+    }
+    if (!nickname || DEFAULT_NICKNAME_RE.test(nickname)) {
+      return { errCode: 'INVALID_PARAM', errMsg: '请先填入微信昵称' }
     }
 
     try {

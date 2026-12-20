@@ -50,6 +50,10 @@
     "departure_time": {
       "bsonType": "string"
     },
+    "pickup_stops": {
+      "bsonType": "array",
+      "description": "按接人顺序排列的上车点列表（1~5站）"
+    },
     "car_note": {
       "bsonType": "string"
     },

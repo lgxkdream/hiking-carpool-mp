@@ -92,9 +92,14 @@
       <view class="field">
         <text class="label required">出发日期与集合时间</text>
         <view class="dt-row">
-          <picker mode="date" :value="startDate" @change="onStartDateChange">
-            <view class="picker-box">{{ startDate }}</view>
-          </picker>
+          <view
+            class="picker-box date-trigger"
+            :class="isStartWeekend ? 'is-weekend' : ''"
+            @click="calendarTarget = 'start'"
+          >
+            <text>{{ formatDateWithWeekday(startDate) }}</text>
+            <text class="cal-ico">📅</text>
+          </view>
           <picker mode="time" :value="startTime" @change="onStartTimeChange">
             <view class="picker-box time">{{ startTime }}</view>
           </picker>
@@ -134,17 +139,50 @@
         />
       </view>
 
-      <view class="field no-mb">
+      <view class="field">
         <text class="label required">报名截止时间</text>
         <view class="dt-row">
-          <picker mode="date" :value="deadlineDate" @change="onDeadlineDateChange">
-            <view class="picker-box">{{ deadlineDate }}</view>
-          </picker>
+          <view
+            class="picker-box date-trigger"
+            :class="isDeadlineWeekend ? 'is-weekend' : ''"
+            @click="calendarTarget = 'deadline'"
+          >
+            <text>{{ formatDateWithWeekday(deadlineDate) }}</text>
+            <text class="cal-ico">📅</text>
+          </view>
           <picker mode="time" :value="deadlineTime" @change="onDeadlineTimeChange">
             <view class="picker-box time">{{ deadlineTime }}</view>
           </picker>
         </view>
         <text class="hint">截止前队员可自由取消或换车；默认设为出发前 12 小时。</text>
+      </view>
+
+      <view class="field no-mb">
+        <text class="label">活动群二维码（选填）</text>
+        <view v-if="form.group_qrcode" class="qr-preview-row">
+          <view class="qr-thumb-wrap">
+            <image
+              class="qr-thumb"
+              :src="displayImage(form.group_qrcode)"
+              mode="aspectFill"
+              @click="previewGroupQrcode"
+            />
+            <view class="del-badge" @click.stop="form.group_qrcode = ''">×</view>
+          </view>
+          <view class="qr-meta">
+            <text class="qr-meta-title">已上传活动微信群二维码</text>
+            <text class="qr-meta-sub">点击图片可预览放大，点右上角 × 移除</text>
+            <button class="qr-replace-btn" @click="onChooseGroupQrcode">更换二维码</button>
+          </view>
+        </view>
+        <view v-else class="qr-upload-box" @click="onChooseGroupQrcode">
+          <text class="qr-upload-plus">+</text>
+          <view class="qr-upload-texts">
+            <text class="qr-upload-title">上传活动微信群二维码</text>
+            <text class="qr-upload-sub">仅已确认报名队友与发起人可见，支持长按识别进群</text>
+          </view>
+        </view>
+        <text class="hint">微信群码 7 天有效，过期后可在编辑页随时更换；复用历史活动时不带入旧群码。</text>
       </view>
     </view>
 
@@ -347,33 +385,12 @@
             </button>
           </view>
         </view>
-        <view class="loc-label-row">
-          <text class="sub-label required no-mb">出发区域 / 顺路上车点</text>
-          <text v-if="hasDepartureCoord" class="coord-badge ok">✓ 已标点</text>
-          <text v-else class="coord-badge warn">待选点</text>
-        </view>
-        <view class="loc-picker-btn mb-12" @click="onChooseDepartureLocation">
-          <text class="loc-picker-icon">📍</text>
-          <text class="loc-picker-text">
-            {{ hasDepartureCoord ? '重新在地图上调整出发位置' : '在地图上选择出发位置（必选）' }}
-          </text>
-          <text class="loc-picker-arrow">›</text>
-        </view>
-        <input
-          v-model="creatorReg.departure_area"
-          class="input mb-8"
-          maxlength="50"
-          placeholder="选点后自动填入，可补充如：东四环地铁口"
+        <PickupStopsEditor
+          v-model="pickupStops"
+          :reference-lat="form.meeting_lat || undefined"
+          :reference-lng="form.meeting_lng || undefined"
         />
-        <text class="privacy-hint mb-16">建议选附近地铁站或商圈，保护住址隐私</text>
-        <text class="sub-label">计划出发时间（选填）</text>
-        <input
-          v-model="creatorReg.departure_time"
-          class="input mb-16"
-          maxlength="20"
-          placeholder="如：06:40"
-        />
-        <text class="sub-label">车辆备注 / 油费分摊说明（选填）</text>
+        <text class="sub-label mt-16">车辆备注 / 油费分摊说明（选填）</text>
         <input
           v-model="creatorReg.car_note"
           class="input"
@@ -439,6 +456,22 @@
       :extra-disclaimer="form.extra_disclaimer"
       @close="showDisclaimer = false"
     />
+
+    <DateCalendarModal
+      :visible="calendarTarget !== null"
+      :value="calendarTarget === 'deadline' ? deadlineDate : startDate"
+      :title="calendarTarget === 'deadline' ? '选择报名截止日期' : '选择出发日期'"
+      @close="calendarTarget = null"
+      @select="onCalendarSelect"
+    />
+
+    <ProfileModal
+      :visible="showProfile"
+      :user="currentUser"
+      reason-tip="发起或编辑行程前请先同步微信头像与昵称，方便队友认出你。"
+      @close="showProfile = false"
+      @saved="onProfileSaved"
+    />
   </view>
 </template>
 
@@ -446,10 +479,14 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { api } from '@/api'
+import DateCalendarModal from '@/components/DateCalendarModal.vue'
 import DisclaimerModal from '@/components/DisclaimerModal.vue'
 import NavBar from '@/components/NavBar.vue'
+import PickupStopsEditor from '@/components/PickupStopsEditor.vue'
+import ProfileModal from '@/components/ProfileModal.vue'
 import {
   ActivityPayload,
+  CarPickupStop,
   CreatorRegistrationPayload,
   DifficultyLevel,
   DIFFICULTY_LABELS,
@@ -460,10 +497,19 @@ import {
   TravelMode,
   TRAVEL_MODE_DESC,
   TRAVEL_MODE_LABELS,
+  UserProfile,
 } from '@/types/hiking'
+import { createPickupStopDraft } from '@/utils/carStops'
 import { normalizeCloudImageUrl } from '@/utils/cloudUrl'
-import { formatDateInput, formatTimeInput, parseDateTimeInputs } from '@/utils/format'
+import {
+  formatDateInput,
+  formatDateWithWeekday,
+  formatTimeInput,
+  isWeekendDate,
+  parseDateTimeInputs,
+} from '@/utils/format'
 import { isValidCoord } from '@/utils/geo'
+import { isProfileComplete } from '@/utils/profile'
 
 const platforms: TrackPlatform[] = ['2BULU', 'FOOOOOOT', 'OTHER']
 const difficulties: DifficultyLevel[] = ['EASY', 'BEGINNER', 'INTERMEDIATE', 'HARD']
@@ -476,6 +522,13 @@ const travelModeIcons: Record<TravelMode, string> = {
 }
 
 const showDisclaimer = ref(false)
+const showProfile = ref(false)
+const currentUser = ref<UserProfile | null>(null)
+const calendarTarget = ref<'start' | 'deadline' | null>(null)
+let submitAfterProfile = false
+
+const pickupStops = ref<CarPickupStop[]>([createPickupStopDraft()])
+
 const creatorReg = reactive<CreatorRegistrationPayload>({
   party_size: 1,
   companions_note: '',
@@ -492,28 +545,19 @@ const creatorReg = reactive<CreatorRegistrationPayload>({
   car_note: '',
 })
 
-const hasDepartureCoord = computed(() =>
-  isValidCoord(creatorReg.departure_lat, creatorReg.departure_lng),
-)
 const hasPickupCoord = computed(() =>
   isValidCoord(creatorReg.pickup_lat, creatorReg.pickup_lng),
 )
+const isStartWeekend = computed(() => isWeekendDate(startDate.value))
+const isDeadlineWeekend = computed(() => isWeekendDate(deadlineDate.value))
 
-function onChooseDepartureLocation() {
-  uni.chooseLocation({
-    latitude: hasDepartureCoord.value ? creatorReg.departure_lat : form.meeting_lat || undefined,
-    longitude: hasDepartureCoord.value ? creatorReg.departure_lng : form.meeting_lng || undefined,
-    success: (res) => {
-      creatorReg.departure_area = (res.name || res.address || '').slice(0, 50)
-      creatorReg.departure_lat = res.latitude || 0
-      creatorReg.departure_lng = res.longitude || 0
-    },
-    fail: (err) => {
-      if (!String(err?.errMsg || '').includes('cancel')) {
-        uni.showToast({ title: '未能打开地图选点，请检查定位权限', icon: 'none' })
-      }
-    },
-  })
+function onProfileSaved(updated: UserProfile) {
+  currentUser.value = updated
+  showProfile.value = false
+  if (submitAfterProfile) {
+    submitAfterProfile = false
+    onSubmit()
+  }
 }
 
 function onChoosePickupLocation() {
@@ -569,12 +613,19 @@ const form = reactive<ActivityPayload>({
   duration_h: 0,
   difficulty: 'BEGINNER',
   cover_image: '',
+  group_qrcode: '',
   track_images: [],
   description: '',
   extra_disclaimer: '',
 })
 
 onLoad(async (options) => {
+  api
+    .ensureSession()
+    .then((u) => {
+      currentUser.value = u
+    })
+    .catch(() => {})
   const incomingMode = options?.mode
   const id = options?.id ? decodeURIComponent(options.id) : ''
   if ((incomingMode === 'edit' || incomingMode === 'clone') && id) {
@@ -596,6 +647,7 @@ onLoad(async (options) => {
       form.track_ref = a.track_ref
       form.difficulty = a.difficulty
       form.cover_image = a.cover_image || ''
+      form.group_qrcode = incomingMode === 'edit' ? a.group_qrcode || '' : ''
       form.track_images = [...(a.track_images || [])]
       form.description = a.description
       form.extra_disclaimer = a.extra_disclaimer
@@ -623,18 +675,21 @@ function syncDefaultDeadline() {
   deadlineTime.value = formatTimeInput(dlTs)
 }
 
-function onStartDateChange(e: any) {
-  startDate.value = e.detail.value
-  if (mode.value !== 'edit') syncDefaultDeadline()
+function onCalendarSelect(dateStr: string) {
+  if (calendarTarget.value === 'start') {
+    startDate.value = dateStr
+    const startTs = parseDateTimeInputs(startDate.value, startTime.value)
+    const dlTs = parseDateTimeInputs(deadlineDate.value, deadlineTime.value)
+    if (mode.value !== 'edit' || dlTs > startTs) syncDefaultDeadline()
+  } else if (calendarTarget.value === 'deadline') {
+    deadlineDate.value = dateStr
+  }
+  calendarTarget.value = null
 }
 
 function onStartTimeChange(e: any) {
   startTime.value = e.detail.value
   if (mode.value !== 'edit') syncDefaultDeadline()
-}
-
-function onDeadlineDateChange(e: any) {
-  deadlineDate.value = e.detail.value
 }
 
 function onDeadlineTimeChange(e: any) {
@@ -681,6 +736,37 @@ const coverModeTip = computed(() => {
   if (preset) return `预设：${preset.label}`
   return '自定义实拍封面'
 })
+
+function onChooseGroupQrcode() {
+  uni.chooseImage({
+    count: 1,
+    sizeType: ['compressed'],
+    sourceType: ['album', 'camera'],
+    success: async (res) => {
+      const path = res.tempFilePaths?.[0]
+      if (!path) return
+      uni.showLoading({ title: '上传群码中...' })
+      try {
+        const uploaded = await api.uploadImage(path, 'qrcodes')
+        previewUrlMap[uploaded.fileID] = uploaded.url
+        form.group_qrcode = uploaded.fileID
+      } catch (err: any) {
+        uni.showToast({ title: err.message || '群二维码上传失败', icon: 'none' })
+      } finally {
+        uni.hideLoading()
+      }
+    },
+  })
+}
+
+function previewGroupQrcode() {
+  if (!form.group_qrcode) return
+  const src = displayImage(form.group_qrcode)
+  uni.previewImage({
+    current: src,
+    urls: [src],
+  })
+}
 
 function onChooseCustomCover() {
   uni.chooseImage({
@@ -740,6 +826,19 @@ function previewImage(current: string) {
 }
 
 async function onSubmit() {
+  if (!currentUser.value) {
+    try {
+      currentUser.value = await api.ensureSession()
+    } catch {
+      // ignore
+    }
+  }
+  if (!isProfileComplete(currentUser.value)) {
+    submitAfterProfile = true
+    showProfile.value = true
+    return
+  }
+
   if (!form.title.trim()) {
     uni.showToast({ title: '请填写活动标题', icon: 'none' })
     return
@@ -772,13 +871,16 @@ async function onSubmit() {
       return
     }
     if (creatorReg.travel_mode === 'DRIVE_SHARE') {
-      if (!(creatorReg.departure_area || '').trim()) {
-        uni.showToast({ title: '请填写自驾出发区域或顺路上车点', icon: 'none' })
-        return
-      }
-      if (!hasDepartureCoord.value) {
-        uni.showToast({ title: '请在地图上选择自驾出发位置', icon: 'none' })
-        return
+      for (let i = 0; i < pickupStops.value.length; i += 1) {
+        const stop = pickupStops.value[i]
+        if (!stop.name.trim()) {
+          uni.showToast({ title: `请填写第 ${i + 1} 个上车点名称`, icon: 'none' })
+          return
+        }
+        if (!isValidCoord(stop.lat, stop.lng)) {
+          uni.showToast({ title: `请在地图上选择第 ${i + 1} 个上车点位置`, icon: 'none' })
+          return
+        }
       }
     }
     if (creatorReg.travel_mode === 'RIDE') {
@@ -791,6 +893,18 @@ async function onSubmit() {
         return
       }
     }
+    const cleanStops =
+      creatorReg.travel_mode === 'DRIVE_SHARE'
+        ? pickupStops.value.map((s) => ({
+            stop_id: s.stop_id,
+            name: s.name.trim(),
+            address: (s.address || '').trim(),
+            lat: s.lat,
+            lng: s.lng,
+            pickup_time: (s.pickup_time || '').trim(),
+          }))
+        : undefined
+    const firstStop = cleanStops?.[0]
     creatorRegPayload = {
       party_size: creatorReg.party_size,
       companions_note: creatorReg.party_size > 1 ? (creatorReg.companions_note || '').trim() : '',
@@ -801,14 +915,11 @@ async function onSubmit() {
       remark: (creatorReg.remark || '').trim(),
       total_passenger_seats:
         creatorReg.travel_mode === 'DRIVE_SHARE' ? creatorReg.total_passenger_seats || 3 : undefined,
-      departure_area:
-        creatorReg.travel_mode === 'DRIVE_SHARE' ? (creatorReg.departure_area || '').trim() : undefined,
-      departure_lat:
-        creatorReg.travel_mode === 'DRIVE_SHARE' ? creatorReg.departure_lat || 0 : undefined,
-      departure_lng:
-        creatorReg.travel_mode === 'DRIVE_SHARE' ? creatorReg.departure_lng || 0 : undefined,
-      departure_time:
-        creatorReg.travel_mode === 'DRIVE_SHARE' ? (creatorReg.departure_time || '').trim() : undefined,
+      departure_area: firstStop?.name,
+      departure_lat: firstStop?.lat,
+      departure_lng: firstStop?.lng,
+      departure_time: firstStop?.pickup_time,
+      pickup_stops: cleanStops,
       car_note:
         creatorReg.travel_mode === 'DRIVE_SHARE' ? (creatorReg.car_note || '').trim() : undefined,
     }
@@ -825,6 +936,7 @@ async function onSubmit() {
     elevation_m: Math.floor(Number(elevationText.value || 0) || 0),
     duration_h: Number(durationText.value || 0) || 0,
     track_ref: form.track_ref.trim(),
+    group_qrcode: (form.group_qrcode || '').trim(),
     description: form.description.trim(),
     extra_disclaimer: form.extra_disclaimer.trim(),
     creator_registration: creatorRegPayload,
@@ -978,6 +1090,132 @@ async function onSubmit() {
 .picker-box.time {
   min-width: 150rpx;
   text-align: center;
+}
+
+.date-trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.date-trigger.is-weekend {
+  color: $color-accent;
+  font-weight: 700;
+}
+
+.cal-ico {
+  font-size: 28rpx;
+  line-height: 1;
+}
+
+.qr-upload-box {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 18rpx;
+  border: 2rpx dashed #cdc5b6;
+  background-color: $color-bg;
+}
+
+.qr-upload-plus {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 16rpx;
+  background-color: #ffffff;
+  border: 1.5rpx solid $color-border;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 38rpx;
+  font-weight: 600;
+  color: $color-accent;
+  flex-shrink: 0;
+}
+
+.qr-upload-texts {
+  flex: 1;
+  min-width: 0;
+}
+
+.qr-upload-title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $color-text;
+}
+
+.qr-upload-sub {
+  display: block;
+  font-size: 22rpx;
+  color: $color-text-muted;
+  margin-top: 4rpx;
+  line-height: 1.4;
+}
+
+.qr-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 18rpx;
+  border-radius: 18rpx;
+  background-color: $color-bg;
+  border: 1rpx solid $color-border;
+}
+
+.qr-thumb-wrap {
+  position: relative;
+  width: 148rpx;
+  height: 148rpx;
+  border-radius: 14rpx;
+  overflow: visible;
+  flex-shrink: 0;
+}
+
+.qr-thumb {
+  width: 148rpx;
+  height: 148rpx;
+  border-radius: 14rpx;
+  background-color: #ffffff;
+}
+
+.qr-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.qr-meta-title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $color-text;
+}
+
+.qr-meta-sub {
+  display: block;
+  font-size: 22rpx;
+  color: $color-text-muted;
+  margin-top: 6rpx;
+  line-height: 1.4;
+}
+
+.qr-replace-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 56rpx;
+  line-height: 56rpx;
+  padding: 0 24rpx;
+  margin-top: 12rpx;
+  border-radius: $radius-pill;
+  background-color: #ffffff;
+  border: 1.5rpx solid $color-border;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: $color-text-secondary;
 }
 
 .loc-row {

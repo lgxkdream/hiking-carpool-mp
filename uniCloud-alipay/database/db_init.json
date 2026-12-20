@@ -63,6 +63,7 @@
         "duration_h": { "bsonType": "double" },
         "difficulty": { "bsonType": "string", "enum": ["EASY", "BEGINNER", "INTERMEDIATE", "HARD"] },
         "cover_image": { "bsonType": "string", "description": "活动封面图（为空按难度自动匹配，preset:* 或自定义 URL/fileID）" },
+        "group_qrcode": { "bsonType": "string", "description": "活动群二维码（仅已确认报名成员与发起人可见）" },
         "track_images": { "bsonType": "array", "items": { "bsonType": "string" } },
         "description": { "bsonType": "string" },
         "extra_disclaimer": { "bsonType": "string" },
@@ -113,6 +114,7 @@
           "enum": ["PENDING_APPROVAL", "CONFIRMED", "WAITLIST", "CANCELLED", "REJECTED"]
         },
         "car_id": { "bsonType": ["string", "null"] },
+        "assigned_stop_id": { "bsonType": ["string", "null"], "description": "上车后绑定的约定上车点 ID" },
         "driver_action_notice": { "bsonType": ["string", "null"] },
         "created_at": { "bsonType": "timestamp" },
         "updated_at": { "bsonType": "timestamp" }
@@ -166,6 +168,7 @@
         "departure_lat": { "bsonType": "double" },
         "departure_lng": { "bsonType": "double" },
         "departure_time": { "bsonType": "string" },
+        "pickup_stops": { "bsonType": "array", "description": "按接人顺序排列的上车点列表（1~5站）" },
         "car_note": { "bsonType": "string" },
         "is_locked": { "bsonType": "bool" },
         "status": { "bsonType": "string", "enum": ["ACTIVE", "INACTIVE"] },
