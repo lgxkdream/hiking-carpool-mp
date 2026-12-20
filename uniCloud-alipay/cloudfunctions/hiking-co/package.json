@@ -1,0 +1,8 @@
+{
+  "name": "hiking-co",
+  "version": "1.0.0",
+  "main": "index.obj.js",
+  "dependencies": {
+    "wx-auth": "file:../common/wx-auth"
+  }
+}

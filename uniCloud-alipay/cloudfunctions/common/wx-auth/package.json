@@ -1,0 +1,6 @@
+{
+  "name": "wx-auth",
+  "version": "1.0.0",
+  "main": "index.js",
+  "description": "微信小程序登录换取 openid、HMAC Token 签发校验及内容安全校验公共模块"
+}

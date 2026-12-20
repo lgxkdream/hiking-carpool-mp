@@ -1,0 +1,62 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "荒野拾光同行",
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true,
+        "backgroundTextStyle": "dark",
+        "backgroundColor": "#F6F4EF"
+      }
+    },
+    {
+      "path": "pages/create/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "发起同行行程",
+        "navigationBarTextStyle": "black",
+        "backgroundColor": "#F6F4EF"
+      }
+    },
+    {
+      "path": "pages/detail/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "行程详情与拼车",
+        "navigationBarTextStyle": "white",
+        "enablePullDownRefresh": true,
+        "backgroundTextStyle": "light",
+        "backgroundColor": "#F6F4EF"
+      }
+    },
+    {
+      "path": "pages/manage/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "行程与成员管理",
+        "navigationBarTextStyle": "black",
+        "enablePullDownRefresh": true,
+        "backgroundTextStyle": "dark",
+        "backgroundColor": "#F6F4EF"
+      }
+    },
+    {
+      "path": "pages/carpool-map/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "拼车地图",
+        "navigationBarTextStyle": "black",
+        "backgroundColor": "#F6F4EF"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationStyle": "custom",
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "荒野拾光同行",
+    "navigationBarBackgroundColor": "#F6F4EF",
+    "backgroundColor": "#F6F4EF"
+  }
+}

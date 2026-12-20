@@ -1,0 +1,187 @@
+'use strict'
+
+const {
+  code2Session,
+  signToken,
+  verifyToken,
+  msgSecCheck,
+  resolveTempUrlMap,
+  applyTempUrl,
+  preserveCloudId,
+} = require('wx-auth')
+
+const db = uniCloud.database()
+const usersCol = db.collection('hiking_users')
+
+function formatUser(doc) {
+  return {
+    openid: doc.openid,
+    nickname: doc.nickname || '徒步山友',
+    avatar_url: doc.avatar_url || '',
+    created_at: doc.created_at || Date.now(),
+    updated_at: doc.updated_at || Date.now(),
+  }
+}
+
+module.exports = {
+  async wxLogin(params = {}) {
+    const { code } = params
+    let openid
+    try {
+      const session = await code2Session(code)
+      openid = session.openid
+    } catch (err) {
+      return {
+        errCode: (err && err.errCode) || 'LOGIN_FAIL',
+        errMsg: (err && err.message) || '微信登录校验失败',
+      }
+    }
+    const now = Date.now()
+
+    const queryRes = await usersCol.where({ openid }).limit(1).get()
+    let userDoc = queryRes.data && queryRes.data[0]
+
+    if (!userDoc) {
+      const suffix = openid.slice(-4).toUpperCase()
+      const newDoc = {
+        openid,
+        nickname: `山友_${suffix}`,
+        avatar_url: '',
+        created_at: now,
+        updated_at: now,
+      }
+      await usersCol.add(newDoc)
+      userDoc = newDoc
+    }
+
+    const token = signToken(openid)
+    const urlMap = await resolveTempUrlMap([userDoc.avatar_url])
+    return {
+      errCode: 0,
+      data: {
+        token,
+        user: formatUser({ ...userDoc, avatar_url: applyTempUrl(userDoc.avatar_url, urlMap) }),
+      },
+    }
+  },
+
+  async getProfile(params = {}) {
+    const openid = verifyToken(params.token)
+    if (!openid) {
+      return { errCode: 'UNAUTHORIZED', errMsg: '登录状态已过期，请重试' }
+    }
+    const queryRes = await usersCol.where({ openid }).limit(1).get()
+    const userDoc = queryRes.data && queryRes.data[0]
+    if (!userDoc) {
+      return {
+        errCode: 0,
+        data: {
+          openid,
+          nickname: `山友_${openid.slice(-4).toUpperCase()}`,
+          avatar_url: '',
+          created_at: Date.now(),
+          updated_at: Date.now(),
+        },
+      }
+    }
+    const urlMap = await resolveTempUrlMap([userDoc.avatar_url])
+    return {
+      errCode: 0,
+      data: formatUser({ ...userDoc, avatar_url: applyTempUrl(userDoc.avatar_url, urlMap) }),
+    }
+  },
+
+  async updateProfile(params = {}) {
+    const openid = verifyToken(params.token)
+    if (!openid) {
+      return { errCode: 'UNAUTHORIZED', errMsg: '登录状态已过期，请重试' }
+    }
+    const nickname = String(params.nickname || '').trim().slice(0, 20)
+    const avatarUrl = String(params.avatar_url || '').trim()
+
+    if (!nickname) {
+      return { errCode: 'INVALID_PARAM', errMsg: '请输入昵称' }
+    }
+
+    try {
+      await msgSecCheck(openid, nickname)
+    } catch (err) {
+      return {
+        errCode: (err && err.errCode) || 'UPDATE_FAIL',
+        errMsg: (err && err.message) || '内容安全校验未通过',
+      }
+    }
+
+    const now = Date.now()
+    const queryRes = await usersCol.where({ openid }).limit(1).get()
+    const existing = queryRes.data && queryRes.data[0]
+    const storedAvatar = preserveCloudId(avatarUrl, existing ? [existing.avatar_url] : [])
+
+    if (existing) {
+      await usersCol.doc(existing._id).update({
+        nickname,
+        avatar_url: storedAvatar,
+        updated_at: now,
+      })
+      const oldAvatar = String(existing.avatar_url || '').trim()
+      if (
+        oldAvatar &&
+        oldAvatar !== storedAvatar &&
+        (oldAvatar.startsWith('cloud://') || oldAvatar.includes('bspapp.com') || oldAvatar.includes('cloudstatic') || oldAvatar.includes('tcb.qcloud'))
+      ) {
+        try {
+          await uniCloud.deleteFile({ fileList: [oldAvatar] })
+        } catch (err) {
+          console.warn('[user-co] delete old avatar ignored:', err && err.message)
+        }
+      }
+    } else {
+      await usersCol.add({
+        openid,
+        nickname,
+        avatar_url: storedAvatar,
+        created_at: now,
+        updated_at: now,
+      })
+    }
+
+    // 同步历史活跃记录上的冗余昵称与头像（按单条 doc 更新，兼容支付宝云限制）
+    const [actRes, regRes, carRes] = await Promise.all([
+      db.collection('hiking_activities').where({ creator_openid: openid }).get(),
+      db.collection('hiking_registrations').where({ user_openid: openid }).get(),
+      db.collection('hiking_cars').where({ driver_openid: openid }).get(),
+    ])
+
+    await Promise.all([
+      ...(actRes.data || []).map((doc) =>
+        db.collection('hiking_activities').doc(doc._id).update({
+          creator_nickname: nickname,
+          creator_avatar: storedAvatar,
+        }),
+      ),
+      ...(regRes.data || []).map((doc) =>
+        db.collection('hiking_registrations').doc(doc._id).update({
+          user_nickname: nickname,
+          user_avatar: storedAvatar,
+        }),
+      ),
+      ...(carRes.data || []).map((doc) =>
+        db.collection('hiking_cars').doc(doc._id).update({
+          driver_nickname: nickname,
+          driver_avatar: storedAvatar,
+        }),
+      ),
+    ])
+
+    const urlMap = await resolveTempUrlMap([storedAvatar])
+    return {
+      errCode: 0,
+      data: {
+        openid,
+        nickname,
+        avatar_url: applyTempUrl(storedAvatar, urlMap),
+        updated_at: now,
+      },
+    }
+  },
+}

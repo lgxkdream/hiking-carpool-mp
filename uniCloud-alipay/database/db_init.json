@@ -1,0 +1,189 @@
+{
+  "hiking_users": {
+    "data": [],
+    "schema": {
+      "bsonType": "object",
+      "required": ["openid", "nickname"],
+      "permission": {
+        "read": false,
+        "create": false,
+        "update": false,
+        "delete": false
+      },
+      "properties": {
+        "_id": { "description": "ID，系统自动生成" },
+        "openid": { "bsonType": "string", "description": "微信小程序 openid" },
+        "nickname": { "bsonType": "string", "description": "用户群昵称" },
+        "avatar_url": { "bsonType": "string", "description": "头像 URL 或 fileID" },
+        "created_at": { "bsonType": "timestamp", "description": "创建时间" },
+        "updated_at": { "bsonType": "timestamp", "description": "更新时间" }
+      }
+    },
+    "index": [
+      {
+        "IndexName": "idx_openid_unique",
+        "MgoKeySchema": {
+          "MgoIndexKeys": [{ "Name": "openid", "Direction": "1" }],
+          "MgoIsUnique": true
+        }
+      }
+    ]
+  },
+  "hiking_activities": {
+    "data": [],
+    "schema": {
+      "bsonType": "object",
+      "required": ["creator_openid", "title", "start_time", "deadline_time", "meeting_point_name", "status"],
+      "permission": {
+        "read": false,
+        "create": false,
+        "update": false,
+        "delete": false
+      },
+      "properties": {
+        "_id": { "description": "ID，系统自动生成" },
+        "creator_openid": { "bsonType": "string" },
+        "creator_nickname": { "bsonType": "string" },
+        "creator_avatar": { "bsonType": "string" },
+        "title": { "bsonType": "string" },
+        "start_time": { "bsonType": "timestamp" },
+        "deadline_time": { "bsonType": "timestamp" },
+        "meeting_point_name": { "bsonType": "string" },
+        "meeting_address": { "bsonType": "string" },
+        "meeting_lat": { "bsonType": "double" },
+        "meeting_lng": { "bsonType": "double" },
+        "max_participants": { "bsonType": "int", "description": "0 表示不限人数" },
+        "confirmed_count": { "bsonType": "int", "description": "已确认总人数（含同伴），事务维护" },
+        "need_approval": { "bsonType": "bool" },
+        "status": { "bsonType": "string", "enum": ["OPEN", "CLOSED", "CANCELLED"] },
+        "track_platform": { "bsonType": "string", "enum": ["2BULU", "FOOOOOOT", "OTHER"] },
+        "track_ref": { "bsonType": "string" },
+        "distance_km": { "bsonType": "double" },
+        "elevation_m": { "bsonType": "int" },
+        "duration_h": { "bsonType": "double" },
+        "difficulty": { "bsonType": "string", "enum": ["EASY", "BEGINNER", "INTERMEDIATE", "HARD"] },
+        "cover_image": { "bsonType": "string", "description": "活动封面图（为空按难度自动匹配，preset:* 或自定义 URL/fileID）" },
+        "track_images": { "bsonType": "array", "items": { "bsonType": "string" } },
+        "description": { "bsonType": "string" },
+        "extra_disclaimer": { "bsonType": "string" },
+        "created_at": { "bsonType": "timestamp" },
+        "updated_at": { "bsonType": "timestamp" }
+      }
+    },
+    "index": [
+      {
+        "IndexName": "idx_creator_created",
+        "MgoKeySchema": {
+          "MgoIndexKeys": [
+            { "Name": "creator_openid", "Direction": "1" },
+            { "Name": "created_at", "Direction": "-1" }
+          ],
+          "MgoIsUnique": false
+        }
+      }
+    ]
+  },
+  "hiking_registrations": {
+    "data": [],
+    "schema": {
+      "bsonType": "object",
+      "required": ["activity_id", "user_openid", "party_size", "travel_mode", "status"],
+      "permission": {
+        "read": false,
+        "create": false,
+        "update": false,
+        "delete": false
+      },
+      "properties": {
+        "_id": { "description": "ID，系统自动生成" },
+        "activity_id": { "bsonType": "string" },
+        "user_openid": { "bsonType": "string" },
+        "user_nickname": { "bsonType": "string" },
+        "user_avatar": { "bsonType": "string" },
+        "party_size": { "bsonType": "int" },
+        "companions_note": { "bsonType": "string" },
+        "travel_mode": { "bsonType": "string", "enum": ["DRIVE_SHARE", "DRIVE_SOLO", "RIDE", "SELF"] },
+        "pickup_point": { "bsonType": "string" },
+        "pickup_lat": { "bsonType": "double" },
+        "pickup_lng": { "bsonType": "double" },
+        "remark": { "bsonType": "string" },
+        "disclaimer_accepted_at": { "bsonType": "timestamp" },
+        "status": {
+          "bsonType": "string",
+          "enum": ["PENDING_APPROVAL", "CONFIRMED", "WAITLIST", "CANCELLED", "REJECTED"]
+        },
+        "car_id": { "bsonType": ["string", "null"] },
+        "driver_action_notice": { "bsonType": ["string", "null"] },
+        "created_at": { "bsonType": "timestamp" },
+        "updated_at": { "bsonType": "timestamp" }
+      }
+    },
+    "index": [
+      {
+        "IndexName": "idx_activity_status",
+        "MgoKeySchema": {
+          "MgoIndexKeys": [
+            { "Name": "activity_id", "Direction": "1" },
+            { "Name": "status", "Direction": "1" },
+            { "Name": "created_at", "Direction": "1" }
+          ],
+          "MgoIsUnique": false
+        }
+      },
+      {
+        "IndexName": "idx_user_updated",
+        "MgoKeySchema": {
+          "MgoIndexKeys": [
+            { "Name": "user_openid", "Direction": "1" },
+            { "Name": "updated_at", "Direction": "-1" }
+          ],
+          "MgoIsUnique": false
+        }
+      }
+    ]
+  },
+  "hiking_cars": {
+    "data": [],
+    "schema": {
+      "bsonType": "object",
+      "required": ["activity_id", "registration_id", "driver_openid", "total_passenger_seats", "status"],
+      "permission": {
+        "read": false,
+        "create": false,
+        "update": false,
+        "delete": false
+      },
+      "properties": {
+        "_id": { "description": "ID，系统自动生成" },
+        "activity_id": { "bsonType": "string" },
+        "registration_id": { "bsonType": "string" },
+        "driver_openid": { "bsonType": "string" },
+        "driver_nickname": { "bsonType": "string" },
+        "driver_avatar": { "bsonType": "string" },
+        "total_passenger_seats": { "bsonType": "int" },
+        "occupied_seats": { "bsonType": "int" },
+        "departure_area": { "bsonType": "string" },
+        "departure_lat": { "bsonType": "double" },
+        "departure_lng": { "bsonType": "double" },
+        "departure_time": { "bsonType": "string" },
+        "car_note": { "bsonType": "string" },
+        "is_locked": { "bsonType": "bool" },
+        "status": { "bsonType": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "created_at": { "bsonType": "timestamp" },
+        "updated_at": { "bsonType": "timestamp" }
+      }
+    },
+    "index": [
+      {
+        "IndexName": "idx_activity_car_status",
+        "MgoKeySchema": {
+          "MgoIndexKeys": [
+            { "Name": "activity_id", "Direction": "1" },
+            { "Name": "status", "Direction": "1" }
+          ],
+          "MgoIsUnique": false
+        }
+      }
+    ]
+  }
+}

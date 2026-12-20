@@ -1,0 +1,118 @@
+{
+  "bsonType": "object",
+  "required": [
+    "creator_openid",
+    "title",
+    "start_time",
+    "deadline_time",
+    "meeting_point_name",
+    "status"
+  ],
+  "permission": {
+    "read": false,
+    "create": false,
+    "update": false,
+    "delete": false
+  },
+  "properties": {
+    "_id": {
+      "description": "ID，系统自动生成"
+    },
+    "creator_openid": {
+      "bsonType": "string"
+    },
+    "creator_nickname": {
+      "bsonType": "string"
+    },
+    "creator_avatar": {
+      "bsonType": "string"
+    },
+    "title": {
+      "bsonType": "string"
+    },
+    "start_time": {
+      "bsonType": "timestamp"
+    },
+    "deadline_time": {
+      "bsonType": "timestamp"
+    },
+    "meeting_point_name": {
+      "bsonType": "string"
+    },
+    "meeting_address": {
+      "bsonType": "string"
+    },
+    "meeting_lat": {
+      "bsonType": "double"
+    },
+    "meeting_lng": {
+      "bsonType": "double"
+    },
+    "max_participants": {
+      "bsonType": "int",
+      "description": "0 表示不限人数"
+    },
+    "confirmed_count": {
+      "bsonType": "int",
+      "description": "已确认总人数（含同伴），事务维护"
+    },
+    "need_approval": {
+      "bsonType": "bool"
+    },
+    "status": {
+      "bsonType": "string",
+      "enum": [
+        "OPEN",
+        "CLOSED",
+        "CANCELLED"
+      ]
+    },
+    "track_platform": {
+      "bsonType": "string",
+      "enum": [
+        "2BULU",
+        "FOOOOOOT",
+        "OTHER"
+      ]
+    },
+    "track_ref": {
+      "bsonType": "string"
+    },
+    "distance_km": {
+      "bsonType": "double"
+    },
+    "elevation_m": {
+      "bsonType": "int"
+    },
+    "duration_h": {
+      "bsonType": "double"
+    },
+    "difficulty": {
+      "bsonType": "string",
+      "enum": [
+        "EASY",
+        "BEGINNER",
+        "INTERMEDIATE",
+        "HARD"
+      ]
+    },
+    "track_images": {
+      "bsonType": "array",
+      "items": {
+        "bsonType": "string"
+      }
+    },
+    "description": {
+      "bsonType": "string"
+    },
+    "extra_disclaimer": {
+      "bsonType": "string"
+    },
+    "created_at": {
+      "bsonType": "timestamp"
+    },
+    "updated_at": {
+      "bsonType": "timestamp"
+    }
+  }
+}

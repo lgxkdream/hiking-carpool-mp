@@ -1,0 +1,73 @@
+{
+  "bsonType": "object",
+  "required": [
+    "activity_id",
+    "registration_id",
+    "driver_openid",
+    "total_passenger_seats",
+    "status"
+  ],
+  "permission": {
+    "read": false,
+    "create": false,
+    "update": false,
+    "delete": false
+  },
+  "properties": {
+    "_id": {
+      "description": "ID，系统自动生成"
+    },
+    "activity_id": {
+      "bsonType": "string"
+    },
+    "registration_id": {
+      "bsonType": "string"
+    },
+    "driver_openid": {
+      "bsonType": "string"
+    },
+    "driver_nickname": {
+      "bsonType": "string"
+    },
+    "driver_avatar": {
+      "bsonType": "string"
+    },
+    "total_passenger_seats": {
+      "bsonType": "int"
+    },
+    "occupied_seats": {
+      "bsonType": "int"
+    },
+    "departure_area": {
+      "bsonType": "string"
+    },
+    "departure_lat": {
+      "bsonType": "double"
+    },
+    "departure_lng": {
+      "bsonType": "double"
+    },
+    "departure_time": {
+      "bsonType": "string"
+    },
+    "car_note": {
+      "bsonType": "string"
+    },
+    "is_locked": {
+      "bsonType": "bool"
+    },
+    "status": {
+      "bsonType": "string",
+      "enum": [
+        "ACTIVE",
+        "INACTIVE"
+      ]
+    },
+    "created_at": {
+      "bsonType": "timestamp"
+    },
+    "updated_at": {
+      "bsonType": "timestamp"
+    }
+  }
+}
