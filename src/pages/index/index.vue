@@ -46,7 +46,7 @@
         </button>
       </view>
 
-      <!-- 杂志风下划线 Tabs -->
+      <!-- 杂志风下划线 Tabs + 右侧极简搜索图标 -->
       <view class="editorial-tabs">
         <view
           class="tab-btn"
@@ -54,7 +54,7 @@
           @click="switchTab('joined')"
         >
           <text>我参与的</text>
-          <text v-if="joinedList.length" class="tab-num">{{ joinedList.length }}</text>
+          <text v-if="filteredJoined.length" class="tab-num">{{ filteredJoined.length }}</text>
         </view>
         <view
           class="tab-btn"
@@ -62,13 +62,59 @@
           @click="switchTab('created')"
         >
           <text>我发起的</text>
-          <text v-if="createdList.length" class="tab-num">{{ createdList.length }}</text>
+          <text v-if="filteredCreated.length" class="tab-num">{{ filteredCreated.length }}</text>
         </view>
+        <view
+          class="tab-search-trigger"
+          :class="searchOpen || isSearching ? 'active' : ''"
+          @click="toggleSearchBar"
+        >
+          <view class="mag-icon">
+            <view class="mag-lens" />
+            <view class="mag-handle" />
+          </view>
+        </view>
+      </view>
+
+      <!-- 展开式极简搜索栏 -->
+      <view v-if="searchOpen" class="search-bar-row">
+        <view class="search-input-wrap">
+          <view class="mag-icon sm">
+            <view class="mag-lens" />
+            <view class="mag-handle" />
+          </view>
+          <input
+            v-model="searchQuery"
+            class="search-input"
+            :focus="searchFocus"
+            confirm-type="search"
+            placeholder="搜索标题、集合点、轨迹、星期..."
+            placeholder-style="color: #9AA9A3"
+            @focus="searchFocus = true"
+            @blur="searchFocus = false"
+          />
+          <view v-if="searchQuery" class="search-clear" @click="clearSearchQuery">
+            <text class="search-clear-txt">×</text>
+          </view>
+        </view>
+        <text class="search-cancel" @click="closeSearch">取消</text>
       </view>
 
       <!-- 行程列表（AllTrails / Airbnb 大封面卡片风格） -->
       <view v-if="loading" class="empty-card card">
         <text class="empty-sub">正在加载行程...</text>
+      </view>
+
+      <view v-else-if="currentList.length === 0 && isSearching" class="empty-card card">
+        <text class="empty-title">未找到包含「{{ searchQuery.trim() }}」的行程</text>
+        <text
+          v-if="otherTabMatchCount > 0"
+          class="empty-cross-link"
+          @click="switchToOtherTab"
+        >
+          「{{ activeTab === 'joined' ? '我发起的' : '我参与的' }}」有 {{ otherTabMatchCount }} 条匹配 · 点击切换 ›
+        </text>
+        <text class="empty-reset-btn" @click="clearSearchQuery">清空搜索</text>
       </view>
 
       <view v-else-if="currentList.length === 0" class="empty-card card">
@@ -163,7 +209,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { api } from '@/api'
 import CloneHistoryModal from '@/components/CloneHistoryModal.vue'
@@ -173,6 +219,7 @@ import RouteCover from '@/components/RouteCover.vue'
 import { ActivitySummary, UserProfile } from '@/types/hiking'
 import { formatShortDateTime } from '@/utils/format'
 import { isDefaultNickname, isProfileComplete } from '@/utils/profile'
+import { matchesActivityQuery } from '@/utils/search'
 
 const activeTab = ref<'joined' | 'created'>('created')
 const joinedList = ref<ActivitySummary[]>([])
@@ -182,11 +229,62 @@ const showProfile = ref(false)
 const showCloneModal = ref(false)
 const profileReasonTip = ref('')
 const user = ref<UserProfile | null>(null)
+const searchOpen = ref(false)
+const searchFocus = ref(false)
+const searchQuery = ref('')
 let pendingAfterProfile: (() => void) | null = null
 
-const currentList = computed(() =>
-  activeTab.value === 'joined' ? joinedList.value : createdList.value,
+const isSearching = computed(() => Boolean(searchQuery.value.trim()))
+
+const filteredJoined = computed(() =>
+  isSearching.value
+    ? joinedList.value.filter((a) => matchesActivityQuery(a, searchQuery.value))
+    : joinedList.value,
 )
+
+const filteredCreated = computed(() =>
+  isSearching.value
+    ? createdList.value.filter((a) => matchesActivityQuery(a, searchQuery.value))
+    : createdList.value,
+)
+
+const currentList = computed(() =>
+  activeTab.value === 'joined' ? filteredJoined.value : filteredCreated.value,
+)
+
+const otherTabMatchCount = computed(() =>
+  activeTab.value === 'joined' ? filteredCreated.value.length : filteredJoined.value.length,
+)
+
+function toggleSearchBar() {
+  if (searchOpen.value) {
+    closeSearch()
+    return
+  }
+  searchOpen.value = true
+  searchFocus.value = false
+  nextTick(() => {
+    searchFocus.value = true
+  })
+}
+
+function clearSearchQuery() {
+  searchQuery.value = ''
+  searchFocus.value = false
+  nextTick(() => {
+    searchFocus.value = true
+  })
+}
+
+function closeSearch() {
+  searchFocus.value = false
+  searchQuery.value = ''
+  searchOpen.value = false
+}
+
+function switchToOtherTab() {
+  activeTab.value = activeTab.value === 'joined' ? 'created' : 'joined'
+}
 
 const profileComplete = computed(() => isProfileComplete(user.value))
 
@@ -432,7 +530,154 @@ function onProfileSaved(updated: UserProfile) {
   align-items: center;
   gap: 36rpx;
   border-bottom: 1.5rpx solid $color-border;
-  margin-bottom: 26rpx;
+  margin-bottom: 22rpx;
+}
+
+.tab-search-trigger {
+  margin-left: auto;
+  width: 60rpx;
+  height: 60rpx;
+  margin-bottom: 10rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+}
+
+.tab-search-trigger.active {
+  background-color: $color-accent-light;
+}
+
+.mag-icon {
+  position: relative;
+  width: 30rpx;
+  height: 30rpx;
+}
+
+.mag-icon.sm {
+  width: 26rpx;
+  height: 26rpx;
+  flex-shrink: 0;
+}
+
+.mag-lens {
+  position: absolute;
+  top: 2rpx;
+  left: 2rpx;
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 50%;
+  border: 3.5rpx solid $color-text-secondary;
+  box-sizing: border-box;
+}
+
+.mag-icon.sm .mag-lens {
+  width: 18rpx;
+  height: 18rpx;
+  border-width: 3rpx;
+  border-color: $color-text-muted;
+}
+
+.tab-search-trigger.active .mag-lens {
+  border-color: $color-accent;
+}
+
+.mag-handle {
+  position: absolute;
+  right: 3rpx;
+  bottom: 3rpx;
+  width: 10rpx;
+  height: 3.5rpx;
+  border-radius: 999rpx;
+  background-color: $color-text-secondary;
+  transform: rotate(45deg);
+  transform-origin: right center;
+}
+
+.mag-icon.sm .mag-handle {
+  width: 8rpx;
+  height: 3rpx;
+  background-color: $color-text-muted;
+}
+
+.tab-search-trigger.active .mag-handle {
+  background-color: $color-accent;
+}
+
+.search-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+}
+
+.search-input-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 76rpx;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 0 18rpx 0 24rpx;
+  background-color: #ffffff;
+  border-radius: $radius-pill;
+  border: 1.5rpx solid $color-border;
+  box-shadow: 0 4rpx 14rpx rgba(20, 26, 23, 0.04);
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  height: 72rpx;
+  font-size: 26rpx;
+  color: $color-text;
+  background: transparent;
+}
+
+.search-clear {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 50%;
+  background-color: #d7e0dc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.search-clear-txt {
+  color: #ffffff;
+  font-size: 24rpx;
+  line-height: 1;
+}
+
+.search-cancel {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: $color-text-secondary;
+  flex-shrink: 0;
+  padding: 8rpx 4rpx;
+}
+
+.empty-cross-link {
+  display: block;
+  margin-top: 14rpx;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $color-accent;
+}
+
+.empty-reset-btn {
+  display: inline-block;
+  margin-top: 18rpx;
+  padding: 10rpx 28rpx;
+  border-radius: $radius-pill;
+  background-color: $color-bg;
+  border: 1.5rpx solid $color-border;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: $color-text-secondary;
 }
 
 .tab-btn {

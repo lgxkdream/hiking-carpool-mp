@@ -5,21 +5,54 @@
       <view class="handle-bar" />
       <view class="sheet-head">
         <text class="sheet-title">选择要复用的历史行程</text>
-        <view class="close-btn" @click="emit('close')">
-          <text class="close-txt">×</text>
+        <view class="head-actions">
+          <view
+            v-if="activities.length > 0"
+            class="icon-btn"
+            :class="searchOpen || query.trim() ? 'active' : ''"
+            @click="toggleSearch"
+          >
+            <view class="mag-icon">
+              <view class="mag-lens" />
+              <view class="mag-handle" />
+            </view>
+          </view>
+          <view class="close-btn" @click="emit('close')">
+            <text class="close-txt">×</text>
+          </view>
         </view>
       </view>
       <text class="sheet-sub">
         将自动复用标题、路线、集合点、轨迹与说明；出发日期与群码需重新填写。
       </text>
 
+      <view v-if="searchOpen" class="modal-search-row">
+        <view class="modal-search-wrap">
+          <input
+            v-model="query"
+            class="modal-search-input"
+            :focus="searchFocus"
+            confirm-type="search"
+            placeholder="搜索标题、集合点、轨迹..."
+            placeholder-style="color: #9AA9A3"
+            @focus="searchFocus = true"
+            @blur="searchFocus = false"
+          />
+          <view v-if="query" class="modal-clear-btn" @click="clearQuery">
+            <text class="modal-clear-txt">×</text>
+          </view>
+        </view>
+      </view>
+
       <scroll-view scroll-y class="history-scroll">
-        <view v-if="activities.length === 0" class="empty-box">
-          <text>暂无可复用的历史行程</text>
+        <view v-if="filteredActivities.length === 0" class="empty-box">
+          <text>
+            {{ query.trim() ? `未找到包含「${query.trim()}」的历史行程` : '暂无可复用的历史行程' }}
+          </text>
         </view>
 
         <view
-          v-for="item in activities"
+          v-for="item in filteredActivities"
           :key="item._id"
           class="history-card"
           @click="onSelect(item._id)"
@@ -61,6 +94,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
 import {
   ActivitySummary,
   DIFFICULTY_COLORS,
@@ -69,8 +103,9 @@ import {
   TRACK_PLATFORM_LABELS,
 } from '@/types/hiking'
 import { formatShortDateTime } from '@/utils/format'
+import { matchesActivityQuery } from '@/utils/search'
 
-defineProps<{
+const props = defineProps<{
   visible: boolean
   activities: ActivitySummary[]
 }>()
@@ -79,6 +114,49 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'select', activityId: string): void
 }>()
+
+const searchOpen = ref(false)
+const searchFocus = ref(false)
+const query = ref('')
+
+const filteredActivities = computed(() =>
+  query.value.trim()
+    ? props.activities.filter((a) => matchesActivityQuery(a, query.value))
+    : props.activities,
+)
+
+watch(
+  () => props.visible,
+  (open) => {
+    if (!open) {
+      searchFocus.value = false
+      searchOpen.value = false
+      query.value = ''
+    }
+  },
+)
+
+function toggleSearch() {
+  if (searchOpen.value) {
+    searchFocus.value = false
+    query.value = ''
+    searchOpen.value = false
+    return
+  }
+  searchOpen.value = true
+  searchFocus.value = false
+  nextTick(() => {
+    searchFocus.value = true
+  })
+}
+
+function clearQuery() {
+  query.value = ''
+  searchFocus.value = false
+  nextTick(() => {
+    searchFocus.value = true
+  })
+}
 
 function onSelect(activityId: string) {
   emit('select', activityId)
@@ -146,6 +224,104 @@ function onSelect(activityId: string) {
 .close-txt {
   font-size: 34rpx;
   color: $color-text-secondary;
+  line-height: 1;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.icon-btn {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background-color: $color-bg;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-btn.active {
+  background-color: $color-accent-light;
+}
+
+.mag-icon {
+  position: relative;
+  width: 26rpx;
+  height: 26rpx;
+}
+
+.mag-lens {
+  position: absolute;
+  top: 2rpx;
+  left: 2rpx;
+  width: 18rpx;
+  height: 18rpx;
+  border-radius: 50%;
+  border: 3rpx solid $color-text-secondary;
+  box-sizing: border-box;
+}
+
+.icon-btn.active .mag-lens {
+  border-color: $color-accent;
+}
+
+.mag-handle {
+  position: absolute;
+  right: 2rpx;
+  bottom: 2rpx;
+  width: 8rpx;
+  height: 3rpx;
+  border-radius: 999rpx;
+  background-color: $color-text-secondary;
+  transform: rotate(45deg);
+  transform-origin: right center;
+}
+
+.icon-btn.active .mag-handle {
+  background-color: $color-accent;
+}
+
+.modal-search-row {
+  margin-bottom: 18rpx;
+}
+
+.modal-search-wrap {
+  height: 74rpx;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 0 16rpx 0 24rpx;
+  border-radius: $radius-pill;
+  background-color: $color-bg;
+  border: 1.5rpx solid $color-border;
+}
+
+.modal-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 70rpx;
+  font-size: 25rpx;
+  color: $color-text;
+  background: transparent;
+}
+
+.modal-clear-btn {
+  width: 38rpx;
+  height: 38rpx;
+  border-radius: 50%;
+  background-color: #d7e0dc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.modal-clear-txt {
+  color: #ffffff;
+  font-size: 24rpx;
   line-height: 1;
 }
 

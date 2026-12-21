@@ -58,7 +58,7 @@ import {
   resolveCoverImage,
   TRACK_PLATFORM_LABELS,
 } from '@/types/hiking'
-import { getDisplayStatus } from '@/utils/format'
+import { getDisplayStatus, isActivityFull, isDeadlinePassed } from '@/utils/format'
 
 const props = withDefaults(
   defineProps<{
@@ -86,13 +86,8 @@ const statusLabel = computed(() => statusInfo.value.label)
 
 const statusDotColor = computed(() => {
   if (props.activity.status === 'CANCELLED') return '#CBD2CE'
-  if (props.activity.status === 'CLOSED') return '#F6C26B'
-  if (
-    props.activity.max_participants > 0 &&
-    props.activity.confirmed_count >= props.activity.max_participants
-  ) {
-    return '#F28B82'
-  }
+  if (props.activity.status === 'CLOSED' || isDeadlinePassed(props.activity)) return '#F6C26B'
+  if (isActivityFull(props.activity)) return '#F28B82'
   return '#6CE5A8'
 })
 
