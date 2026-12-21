@@ -4,5 +4,9 @@
   "main": "index.obj.js",
   "dependencies": {
     "wx-auth": "file:../common/wx-auth"
+  },
+  "cloudfunction-config": {
+    "memorySize": 256,
+    "timeout": 10
   }
 }

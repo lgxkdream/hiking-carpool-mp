@@ -468,6 +468,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { onLoad, onPullDownRefresh, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { api } from '@/api'
+import {
+  consumeSystemOverlayReturn,
+  openLocationWithGuard,
+  previewImageWithGuard,
+} from '@/utils/systemOverlay'
 import CarCard from '@/components/CarCard.vue'
 import DisclaimerModal from '@/components/DisclaimerModal.vue'
 import NavBar from '@/components/NavBar.vue'
@@ -604,7 +609,7 @@ const groupQrLockedTitle = computed(() => {
 function previewGroupQrcode() {
   const src = detail.value?.activity.group_qrcode
   if (!src) return
-  uni.previewImage({
+  previewImageWithGuard({
     current: src,
     urls: [src],
   })
@@ -722,6 +727,7 @@ onLoad((options) => {
 })
 
 onShow(() => {
+  if (detail.value && consumeSystemOverlayReturn()) return
   loadDetail(false)
 })
 
@@ -753,7 +759,7 @@ function canShowPickButton(p: Registration): boolean {
 function onOpenLocation() {
   const a = activity.value
   if (a.meeting_lat && a.meeting_lng) {
-    uni.openLocation({
+    openLocationWithGuard({
       latitude: a.meeting_lat,
       longitude: a.meeting_lng,
       name: a.meeting_point_name,
@@ -788,7 +794,7 @@ function onCopyRoster() {
 }
 
 function previewTrackImages(current: string) {
-  uni.previewImage({
+  previewImageWithGuard({
     current,
     urls: activity.value.track_images,
   })

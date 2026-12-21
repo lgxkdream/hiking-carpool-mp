@@ -152,6 +152,7 @@ import { ActivityDetail, CarPickupStop } from '@/types/hiking'
 import { getCarPickupStops, getOccupiedCarStops, openNativeNavigation } from '@/utils/carStops'
 import { formatMemberName } from '@/utils/format'
 import { isValidCoord } from '@/utils/geo'
+import { consumeSystemOverlayReturn } from '@/utils/systemOverlay'
 
 const instance = getCurrentInstance()
 const activityId = ref('')
@@ -386,6 +387,7 @@ onReady(() => {
 })
 
 onShow(() => {
+  if (detail.value && consumeSystemOverlayReturn()) return
   loadData(false)
 })
 </script>

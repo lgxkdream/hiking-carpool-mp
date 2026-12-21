@@ -37,6 +37,7 @@
             placeholder-style="color: #9AA9A3"
             @focus="searchFocus = true"
             @blur="searchFocus = false"
+            @confirm="onSearchConfirm"
           />
           <view v-if="query" class="modal-clear-btn" @click="clearQuery">
             <text class="modal-clear-txt">×</text>
@@ -44,11 +45,33 @@
         </view>
       </view>
 
-      <scroll-view scroll-y class="history-scroll">
+      <view
+        v-if="searchOpen && isSearching && (cloudSearching || canOfferCloudSearch || isCloudResultActive)"
+        class="modal-scope-bar"
+      >
+        <text v-if="cloudSearching" class="modal-scope-hint">正在搜索全部历史行程...</text>
+        <template v-else-if="canOfferCloudSearch">
+          <text class="modal-scope-hint">仅筛选已加载的行程</text>
+          <text class="modal-scope-action" @click="triggerCloudSearch">搜索全部历史 ›</text>
+        </template>
+        <text v-else-if="isCloudResultActive" class="modal-scope-hint">
+          已搜索全部历史 · 共匹配 {{ cloudResults.length }} 场
+        </text>
+      </view>
+
+      <scroll-view scroll-y class="history-scroll" @scrolltolower="onScrollToLower">
         <view v-if="filteredActivities.length === 0" class="empty-box">
           <text>
-            {{ query.trim() ? `未找到包含「${query.trim()}」的历史行程` : '暂无可复用的历史行程' }}
+            {{ isSearching ? `未找到包含「${query.trim()}」的历史行程` : '暂无可复用的历史行程' }}
           </text>
+          <view
+            v-if="canOfferCloudSearch && !cloudSearching"
+            class="empty-cloud-action"
+            @click="triggerCloudSearch"
+          >
+            <text>在全部历史中搜索「{{ query.trim() }}」›</text>
+          </view>
+          <text v-else-if="cloudSearching" class="empty-cloud-loading">正在搜索全部历史...</text>
         </view>
 
         <view
@@ -88,6 +111,26 @@
           </view>
           <text class="h-arrow">›</text>
         </view>
+
+        <view
+          v-if="!isSearching && filteredActivities.length > 0"
+          class="modal-footer"
+        >
+          <text v-if="loadingMore" class="modal-footer-txt">正在加载更多...</text>
+          <text
+            v-else-if="hasMore"
+            class="modal-footer-btn"
+            @click="emit('load-more')"
+          >
+            加载更多历史行程
+          </text>
+          <text
+            v-else-if="total && total > 0 && filteredActivities.length >= 5"
+            class="modal-footer-txt"
+          >
+            已显示全部 {{ total }} 场行程
+          </text>
+        </view>
       </scroll-view>
     </view>
   </view>
@@ -95,6 +138,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { api } from '@/api'
 import {
   ActivitySummary,
   DIFFICULTY_COLORS,
@@ -108,22 +152,48 @@ import { matchesActivityQuery } from '@/utils/search'
 const props = defineProps<{
   visible: boolean
   activities: ActivitySummary[]
+  hasMore?: boolean
+  loadingMore?: boolean
+  total?: number
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'select', activityId: string): void
+  (e: 'load-more'): void
 }>()
 
 const searchOpen = ref(false)
 const searchFocus = ref(false)
 const query = ref('')
+const cloudKeyword = ref('')
+const cloudSearching = ref(false)
+const cloudResults = ref<ActivitySummary[]>([])
 
-const filteredActivities = computed(() =>
-  query.value.trim()
-    ? props.activities.filter((a) => matchesActivityQuery(a, query.value))
-    : props.activities,
+const isSearching = computed(() => Boolean(query.value.trim()))
+const isCloudResultActive = computed(
+  () => isSearching.value && cloudKeyword.value === query.value.trim(),
 )
+const canOfferCloudSearch = computed(
+  () => isSearching.value && !isCloudResultActive.value && Boolean(props.hasMore),
+)
+
+const filteredActivities = computed(() => {
+  if (!isSearching.value) return props.activities
+  if (isCloudResultActive.value) return cloudResults.value
+  return props.activities.filter((a) => matchesActivityQuery(a, query.value))
+})
+
+function resetCloudSearch() {
+  cloudKeyword.value = ''
+  cloudResults.value = []
+}
+
+watch(query, (val) => {
+  if (val.trim() !== cloudKeyword.value) {
+    resetCloudSearch()
+  }
+})
 
 watch(
   () => props.visible,
@@ -132,14 +202,43 @@ watch(
       searchFocus.value = false
       searchOpen.value = false
       query.value = ''
+      resetCloudSearch()
     }
   },
 )
+
+async function triggerCloudSearch() {
+  const keyword = query.value.trim()
+  if (!keyword || cloudSearching.value) return
+  cloudSearching.value = true
+  try {
+    const res = await api.searchMyActivities(keyword, 'created')
+    if (!props.visible || query.value.trim() !== keyword) return
+    cloudResults.value = res.created
+    cloudKeyword.value = keyword
+  } catch (err: any) {
+    uni.showToast({ title: err.message || '历史搜索失败，请稍后重试', icon: 'none' })
+  } finally {
+    cloudSearching.value = false
+  }
+}
+
+function onSearchConfirm() {
+  if (canOfferCloudSearch.value) {
+    triggerCloudSearch()
+  }
+}
+
+function onScrollToLower() {
+  if (isSearching.value || !props.hasMore || props.loadingMore) return
+  emit('load-more')
+}
 
 function toggleSearch() {
   if (searchOpen.value) {
     searchFocus.value = false
     query.value = ''
+    resetCloudSearch()
     searchOpen.value = false
     return
   }
@@ -152,6 +251,7 @@ function toggleSearch() {
 
 function clearQuery() {
   query.value = ''
+  resetCloudSearch()
   searchFocus.value = false
   nextTick(() => {
     searchFocus.value = true
@@ -342,6 +442,67 @@ function onSelect(activityId: string) {
   text-align: center;
   font-size: 25rpx;
   color: $color-text-muted;
+}
+
+.modal-scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 0 8rpx;
+  margin-top: -8rpx;
+  margin-bottom: 14rpx;
+}
+
+.modal-scope-hint {
+  font-size: 21rpx;
+  color: $color-text-muted;
+}
+
+.modal-scope-action {
+  font-size: 21rpx;
+  font-weight: 700;
+  color: $color-accent;
+  flex-shrink: 0;
+}
+
+.empty-cloud-action {
+  display: inline-block;
+  margin-top: 20rpx;
+  padding: 10rpx 28rpx;
+  border-radius: $radius-pill;
+  background-color: $color-accent-light;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: $color-accent;
+}
+
+.empty-cloud-loading {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  color: $color-text-muted;
+}
+
+.modal-footer {
+  padding: 14rpx 0 8rpx;
+  text-align: center;
+}
+
+.modal-footer-txt {
+  font-size: 22rpx;
+  color: $color-text-muted;
+}
+
+.modal-footer-btn {
+  display: inline-block;
+  padding: 8rpx 28rpx;
+  border-radius: $radius-pill;
+  background-color: $color-bg;
+  border: 1.5rpx solid $color-border;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: $color-text-secondary;
 }
 
 .history-card {

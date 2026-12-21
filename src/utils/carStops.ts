@@ -1,5 +1,6 @@
 import { Car, CarPickupStop, Registration } from '@/types/hiking'
 import { calcDistanceKm, isValidCoord } from '@/utils/geo'
+import { openLocationWithGuard } from '@/utils/systemOverlay'
 
 export interface OccupiedCarStop {
   stop: CarPickupStop
@@ -140,7 +141,7 @@ export function openNativeNavigation(target: {
     uni.showToast({ title: '该地点暂无地图坐标，请联系车主确认', icon: 'none' })
     return
   }
-  uni.openLocation({
+  openLocationWithGuard({
     latitude: Number(target.lat),
     longitude: Number(target.lng),
     name: target.name || '约定地点',

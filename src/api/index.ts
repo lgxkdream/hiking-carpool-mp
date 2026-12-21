@@ -2,6 +2,8 @@ import { DATA_MODE, shouldTryCloud } from '@/config/env'
 import {
   Activity,
   ActivityDetail,
+  ActivityOverviewResult,
+  ActivityPageResult,
   ActivityPayload,
   ActivityStatus,
   ActivitySummary,
@@ -76,19 +78,43 @@ function normalizeDetail(detail: ActivityDetail): ActivityDetail {
 
 const TOKEN_KEY = 'hiking_session_token_v1'
 const USER_KEY = 'hiking_session_user_v1'
+const OVERVIEW_STORAGE_KEY = 'hiking_overview_cache_v1'
+const DEFAULT_HOME_PAGE_SIZE = 15
 const DETAIL_CACHE_TTL_MS = 20000
 const OVERVIEW_CACHE_TTL_MS = 25000
-
-interface OverviewData {
-  joined: ActivitySummary[]
-  created: ActivitySummary[]
-}
 
 let runtimeMode: 'cloud' | 'mock' = shouldTryCloud() ? 'cloud' : 'mock'
 let pendingSessionPromise: Promise<UserProfile> | null = null
 const detailCache = new Map<string, { data: ActivityDetail; fetchedAt: number }>()
-let overviewCache: { data: OverviewData; fetchedAt: number } | null = null
+let overviewCache: { data: ActivityOverviewResult; fetchedAt: number } | null = null
 let overviewDirty = false
+
+function normalizeOverview(raw: any): ActivityOverviewResult {
+  const joined = Array.isArray(raw?.joined) ? raw.joined.map(normalizeActivity) : []
+  const created = Array.isArray(raw?.created) ? raw.created.map(normalizeActivity) : []
+  return {
+    joined,
+    created,
+    joinedHasMore: Boolean(raw?.joinedHasMore),
+    createdHasMore: Boolean(raw?.createdHasMore),
+    joinedTotal:
+      typeof raw?.joinedTotal === 'number' ? raw.joinedTotal : joined.length,
+    createdTotal:
+      typeof raw?.createdTotal === 'number' ? raw.createdTotal : created.length,
+  }
+}
+
+function persistOverview(data: ActivityOverviewResult, openid: string): void {
+  try {
+    uni.setStorageSync(OVERVIEW_STORAGE_KEY, {
+      openid,
+      data,
+      savedAt: Date.now(),
+    })
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function cacheDetail(detail: ActivityDetail): ActivityDetail {
   const normalized = normalizeDetail(detail)
@@ -198,12 +224,30 @@ export const api = {
     try {
       uni.removeStorageSync(TOKEN_KEY)
       uni.removeStorageSync(USER_KEY)
+      uni.removeStorageSync(OVERVIEW_STORAGE_KEY)
     } catch {
       // ignore
     }
     detailCache.clear()
     overviewCache = null
     overviewDirty = false
+  },
+
+  getPersistedOverview(): ActivityOverviewResult | null {
+    try {
+      const currentUser = this.getCachedUser()
+      if (!currentUser?.openid) return null
+      const saved = uni.getStorageSync(OVERVIEW_STORAGE_KEY)
+      if (!saved || saved.openid !== currentUser.openid || !saved.data) return null
+      return normalizeOverview(saved.data)
+    } catch {
+      return null
+    }
+  },
+
+  isOverviewStale(): boolean {
+    if (overviewDirty || !overviewCache) return true
+    return Date.now() - overviewCache.fetchedAt >= OVERVIEW_CACHE_TTL_MS
   },
 
   async ensureSession(forceRefresh = false): Promise<UserProfile> {
@@ -376,8 +420,12 @@ export const api = {
     return { fileID, url }
   },
 
-  async listMyActivitiesOverview(options?: { force?: boolean }): Promise<OverviewData> {
+  async listMyActivitiesOverview(options?: {
+    force?: boolean
+    pageSize?: number
+  }): Promise<ActivityOverviewResult> {
     const force = Boolean(options?.force)
+    const pageSize = options?.pageSize || DEFAULT_HOME_PAGE_SIZE
     if (
       !force &&
       overviewCache &&
@@ -387,26 +435,74 @@ export const api = {
       return overviewCache.data
     }
     if (runtimeMode === 'mock') {
+      const user = await this.ensureSession()
+      const raw = await mockEngine.listMyActivitiesOverview(pageSize)
+      const data = normalizeOverview(raw)
+      overviewCache = { data, fetchedAt: Date.now() }
+      overviewDirty = false
+      persistOverview(data, user.openid)
+      return data
+    }
+    const raw = await this.callHikingWithAuth<ActivityOverviewResult>((token) =>
+      getHikingCo().listMyActivitiesOverview({ token, pageSize }),
+    )
+    const data = normalizeOverview(raw)
+    overviewCache = { data, fetchedAt: Date.now() }
+    overviewDirty = false
+    const currentOpenid = this.getCachedUser()?.openid || ''
+    if (currentOpenid) persistOverview(data, currentOpenid)
+    return data
+  },
+
+  async listMyActivitiesPage(
+    tab: 'joined' | 'created',
+    page: number,
+    pageSize = DEFAULT_HOME_PAGE_SIZE,
+  ): Promise<ActivityPageResult> {
+    if (runtimeMode === 'mock') {
       await this.ensureSession()
-      const raw = await mockEngine.listMyActivitiesOverview()
-      const data: OverviewData = {
+      const raw = await mockEngine.listMyActivitiesPage(tab, page, pageSize)
+      return {
+        items: raw.items.map(normalizeActivity),
+        hasMore: Boolean(raw.hasMore),
+        total: raw.total,
+        page: raw.page,
+      }
+    }
+    const raw = await this.callHikingWithAuth<ActivityPageResult>((token) =>
+      getHikingCo().listMyActivitiesPage({ token, tab, page, pageSize }),
+    )
+    const items = Array.isArray(raw?.items) ? raw.items.map(normalizeActivity) : []
+    return {
+      items,
+      hasMore: Boolean(raw?.hasMore),
+      total: typeof raw?.total === 'number' ? raw.total : items.length,
+      page: typeof raw?.page === 'number' ? raw.page : page,
+    }
+  },
+
+  async searchMyActivities(
+    keyword: string,
+    tab: 'all' | 'joined' | 'created' = 'all',
+  ): Promise<{ joined: ActivitySummary[]; created: ActivitySummary[] }> {
+    const q = String(keyword || '').trim()
+    if (!q) return { joined: [], created: [] }
+    if (runtimeMode === 'mock') {
+      await this.ensureSession()
+      const raw = await mockEngine.searchMyActivities(q, tab)
+      return {
         joined: raw.joined.map(normalizeActivity),
         created: raw.created.map(normalizeActivity),
       }
-      overviewCache = { data, fetchedAt: Date.now() }
-      overviewDirty = false
-      return data
     }
-    const raw = await this.callHikingWithAuth<OverviewData>((token) =>
-      getHikingCo().listMyActivitiesOverview({ token }),
-    )
-    const data: OverviewData = {
+    const raw = await this.callHikingWithAuth<{
+      joined: ActivitySummary[]
+      created: ActivitySummary[]
+    }>((token) => getHikingCo().searchMyActivities({ token, keyword: q, tab, limit: 30 }))
+    return {
       joined: Array.isArray(raw?.joined) ? raw.joined.map(normalizeActivity) : [],
       created: Array.isArray(raw?.created) ? raw.created.map(normalizeActivity) : [],
     }
-    overviewCache = { data, fetchedAt: Date.now() }
-    overviewDirty = false
-    return data
   },
 
   async listMyActivities(tab: 'joined' | 'created'): Promise<ActivitySummary[]> {
@@ -441,18 +537,28 @@ export const api = {
     return cacheDetail(detail)
   },
 
-  async createActivity(payload: ActivityPayload): Promise<{ _id: string }> {
+  async createActivity(
+    payload: ActivityPayload,
+  ): Promise<{ _id: string; detail?: ActivityDetail }> {
     if (runtimeMode === 'mock') {
       await this.ensureSession()
       const res = await mockEngine.createActivity(payload)
+      const detail = cacheDetail(res)
       markOverviewDirty()
-      return res
+      return { _id: res._id, detail }
     }
-    const res = await this.callHikingWithAuth<{ _id: string }>((token) =>
-      getHikingCo().createActivity({ token, payload }),
+    const res = await this.callHikingWithAuth<Partial<ActivityDetail> & { _id?: string }>(
+      (token) => getHikingCo().createActivity({ token, payload }),
     )
+    const detail =
+      res && res.activity && res.activity._id
+        ? cacheDetail(res as ActivityDetail)
+        : undefined
     markOverviewDirty()
-    return res
+    return {
+      _id: String(res?._id || detail?.activity._id || ''),
+      detail,
+    }
   },
 
   async updateActivity(activityId: string, payload: ActivityPayload): Promise<ActivityDetail> {

@@ -323,6 +323,7 @@ import {
 } from '@/utils/carStops'
 import { formatMemberName, isDeadlinePassed } from '@/utils/format'
 import { calcDistanceKm, formatDistance, isValidCoord } from '@/utils/geo'
+import { consumeSystemOverlayReturn } from '@/utils/systemOverlay'
 import { isProfileComplete } from '@/utils/profile'
 
 interface MarkerMeta {
@@ -865,6 +866,7 @@ onReady(() => {
 })
 
 onShow(() => {
+  if (detail.value && consumeSystemOverlayReturn()) return
   loadData(false)
 })
 

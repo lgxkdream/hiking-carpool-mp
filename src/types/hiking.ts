@@ -60,6 +60,22 @@ export interface ActivitySummary extends Activity {
   is_creator: boolean
 }
 
+export interface ActivityOverviewResult {
+  joined: ActivitySummary[]
+  created: ActivitySummary[]
+  joinedHasMore: boolean
+  createdHasMore: boolean
+  joinedTotal: number
+  createdTotal: number
+}
+
+export interface ActivityPageResult {
+  items: ActivitySummary[]
+  hasMore: boolean
+  total: number
+  page: number
+}
+
 export interface CarPickupStop {
   stop_id: string
   name: string

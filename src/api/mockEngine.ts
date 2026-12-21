@@ -1,6 +1,8 @@
 import {
   Activity,
   ActivityDetail,
+  ActivityOverviewResult,
+  ActivityPageResult,
   ActivityPayload,
   ActivityStatus,
   ActivitySummary,
@@ -12,6 +14,7 @@ import {
   UserProfile,
 } from '@/types/hiking'
 import { findNearestStopId, getCarPickupStops } from '@/utils/carStops'
+import { matchesActivityQuery } from '@/utils/search'
 
 const STORAGE_KEY = 'hiking_carpool_mock_db_v4'
 const ACTIVE_STATUSES: RegistrationStatus[] = ['PENDING_APPROVAL', 'CONFIRMED', 'WAITLIST']
@@ -604,13 +607,61 @@ export const mockEngine = {
     return { ...me }
   },
 
-  async listMyActivitiesOverview(): Promise<{
-    joined: ActivitySummary[]
-    created: ActivitySummary[]
-  }> {
-    const [joined, created] = await Promise.all([
+  async listMyActivitiesOverview(pageSize = 15): Promise<ActivityOverviewResult> {
+    const size = Math.min(30, Math.max(5, Math.floor(Number(pageSize) || 15)))
+    const [allJoined, allCreated] = await Promise.all([
       this.listMyActivities('joined'),
       this.listMyActivities('created'),
+    ])
+    const joined = allJoined.slice(0, size)
+    const created = allCreated.slice(0, size)
+    return {
+      joined,
+      created,
+      joinedHasMore: allJoined.length > size,
+      createdHasMore: allCreated.length > size,
+      joinedTotal: allJoined.length,
+      createdTotal: allCreated.length,
+    }
+  },
+
+  async listMyActivitiesPage(
+    tab: 'joined' | 'created',
+    page = 1,
+    pageSize = 15,
+  ): Promise<ActivityPageResult> {
+    const safePage = Math.max(1, Math.floor(Number(page) || 1))
+    const size = Math.min(30, Math.max(5, Math.floor(Number(pageSize) || 15)))
+    const all = await this.listMyActivities(tab)
+    const start = (safePage - 1) * size
+    const items = all.slice(start, start + size)
+    return {
+      items,
+      hasMore: start + size < all.length,
+      total: all.length,
+      page: safePage,
+    }
+  },
+
+  async searchMyActivities(
+    keyword: string,
+    tab: 'all' | 'joined' | 'created' = 'all',
+    limit = 30,
+  ): Promise<{ joined: ActivitySummary[]; created: ActivitySummary[] }> {
+    const q = String(keyword || '').trim()
+    if (!q) return { joined: [], created: [] }
+    const size = Math.min(50, Math.max(10, Math.floor(Number(limit) || 30)))
+    const [joined, created] = await Promise.all([
+      tab === 'all' || tab === 'joined'
+        ? this.listMyActivities('joined').then((list) =>
+            list.filter((item) => matchesActivityQuery(item, q)).slice(0, size),
+          )
+        : Promise.resolve([]),
+      tab === 'all' || tab === 'created'
+        ? this.listMyActivities('created').then((list) =>
+            list.filter((item) => matchesActivityQuery(item, q)).slice(0, size),
+          )
+        : Promise.resolve([]),
     ])
     return { joined, created }
   },
@@ -672,7 +723,7 @@ export const mockEngine = {
     return assembleDetail(loadDB(), activityId)
   },
 
-  async createActivity(payload: ActivityPayload): Promise<{ _id: string }> {
+  async createActivity(payload: ActivityPayload): Promise<ActivityDetail & { _id: string }> {
     const db = loadDB()
     const me = getMe(db)
     const now = Date.now()
@@ -766,7 +817,7 @@ export const mockEngine = {
     }
 
     saveDB(db)
-    return { _id }
+    return { _id, ...assembleDetail(db, _id) }
   },
 
   async updateActivity(activityId: string, payload: ActivityPayload): Promise<ActivityDetail> {

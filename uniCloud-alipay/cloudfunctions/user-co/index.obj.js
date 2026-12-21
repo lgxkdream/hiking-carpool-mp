@@ -151,9 +151,9 @@ module.exports = {
 
     // 同步历史活跃记录上的冗余昵称与头像（按单条 doc 更新，兼容支付宝云限制）
     const [actRes, regRes, carRes] = await Promise.all([
-      db.collection('hiking_activities').where({ creator_openid: openid }).get(),
-      db.collection('hiking_registrations').where({ user_openid: openid }).get(),
-      db.collection('hiking_cars').where({ driver_openid: openid }).get(),
+      db.collection('hiking_activities').where({ creator_openid: openid }).field({ _id: true }).limit(500).get(),
+      db.collection('hiking_registrations').where({ user_openid: openid }).field({ _id: true }).limit(500).get(),
+      db.collection('hiking_cars').where({ driver_openid: openid }).field({ _id: true }).limit(500).get(),
     ])
 
     await Promise.all([

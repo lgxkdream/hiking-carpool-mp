@@ -18,6 +18,197 @@ const USER_COL = 'hiking_users'
 
 const ACTIVE_REG_STATUSES = ['PENDING_APPROVAL', 'CONFIRMED', 'WAITLIST']
 
+const SUMMARY_ACT_FIELDS = {
+  creator_openid: true,
+  creator_nickname: true,
+  creator_avatar: true,
+  title: true,
+  start_time: true,
+  deadline_time: true,
+  meeting_point_name: true,
+  meeting_address: true,
+  meeting_lat: true,
+  meeting_lng: true,
+  max_participants: true,
+  confirmed_count: true,
+  need_approval: true,
+  status: true,
+  track_platform: true,
+  track_ref: true,
+  distance_km: true,
+  elevation_m: true,
+  duration_h: true,
+  difficulty: true,
+  cover_image: true,
+  created_at: true,
+  updated_at: true,
+}
+
+const SUMMARY_REG_FIELDS = {
+  activity_id: true,
+  user_openid: true,
+  status: true,
+  party_size: true,
+  travel_mode: true,
+  car_id: true,
+  created_at: true,
+}
+
+const SUMMARY_CAR_FIELDS = {
+  activity_id: true,
+  registration_id: true,
+  driver_nickname: true,
+  total_passenger_seats: true,
+  is_locked: true,
+  status: true,
+}
+
+const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const PLATFORM_SEARCH_LABELS = {
+  '2BULU': '两步路',
+  FOOOOOOT: '六只脚',
+  OTHER: '其他',
+}
+const DIFFICULTY_SEARCH_LABELS = {
+  EASY: '休闲',
+  BEGINNER: '入门',
+  INTERMEDIATE: '进阶',
+  HARD: '硬核',
+}
+
+async function fetchAllDocs(buildQuery, batchSize = 500, maxDocs = 2000) {
+  const out = []
+  let offset = 0
+  while (out.length < maxDocs) {
+    const remaining = maxDocs - out.length
+    const take = Math.min(batchSize, remaining)
+    const res = await buildQuery().skip(offset).limit(take).get()
+    const batch = (res && res.data) || []
+    if (batch.length === 0) break
+    out.push(...batch)
+    if (batch.length < take) break
+    offset += batch.length
+  }
+  return out
+}
+
+async function fetchAllByIn(
+  colName,
+  fieldName,
+  ids,
+  extraWhere = {},
+  fieldProjection = null,
+  chunkSize = 80,
+) {
+  const uniqueIds = [...new Set((ids || []).filter(Boolean))]
+  if (uniqueIds.length === 0) return []
+  const chunks = []
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    chunks.push(uniqueIds.slice(i, i + chunkSize))
+  }
+  const results = await Promise.all(
+    chunks.map((chunk) =>
+      fetchAllDocs(() => {
+        let q = db
+          .collection(colName)
+          .where({ ...extraWhere, [fieldName]: cmd.in(chunk) })
+          .orderBy('_id', 'asc')
+        if (fieldProjection) q = q.field(fieldProjection)
+        return q
+      }),
+    ),
+  )
+  return results.flat()
+}
+
+async function fetchUserJoinedActivityIds(openid) {
+  const regs = await fetchAllDocs(
+    () =>
+      db
+        .collection(REG_COL)
+        .where({ user_openid: openid, status: cmd.in(ACTIVE_REG_STATUSES) })
+        .field({ activity_id: true })
+        .orderBy('updated_at', 'desc'),
+    500,
+    2000,
+  )
+  return [...new Set(regs.map((r) => r.activity_id).filter(Boolean))]
+}
+
+async function fetchJoinedActivitiesPage(joinedActIds, skip, limit) {
+  if (!joinedActIds || joinedActIds.length === 0) {
+    return { activities: [], hasMore: false, total: 0 }
+  }
+  if (joinedActIds.length <= 200) {
+    const [pageRes, countRes] = await Promise.all([
+      db
+        .collection(ACT_COL)
+        .where({ _id: cmd.in(joinedActIds) })
+        .field(SUMMARY_ACT_FIELDS)
+        .orderBy('start_time', 'desc')
+        .skip(skip)
+        .limit(limit + 1)
+        .get(),
+      db
+        .collection(ACT_COL)
+        .where({ _id: cmd.in(joinedActIds) })
+        .count(),
+    ])
+    const raw = (pageRes && pageRes.data) || []
+    const activities = raw.slice(0, limit)
+    const total = Number(
+      countRes && typeof countRes.total === 'number' ? countRes.total : raw.length,
+    )
+    return {
+      activities,
+      hasMore: raw.length > limit,
+      total,
+    }
+  }
+  const all = await fetchAllByIn(ACT_COL, '_id', joinedActIds, {}, SUMMARY_ACT_FIELDS)
+  all.sort((a, b) => Number(b.start_time || 0) - Number(a.start_time || 0))
+  return {
+    activities: all.slice(skip, skip + limit),
+    hasMore: skip + limit < all.length,
+    total: all.length,
+  }
+}
+
+function formatCstShortDateTime(ts) {
+  const num = Number(ts)
+  if (!Number.isFinite(num) || num <= 0) return ''
+  const d = new Date(num + 8 * 3600 * 1000)
+  const m = d.getUTCMonth() + 1
+  const day = d.getUTCDate()
+  const w = WEEKDAY_LABELS[d.getUTCDay()]
+  const hh = String(d.getUTCHours()).padStart(2, '0')
+  const mm = String(d.getUTCMinutes()).padStart(2, '0')
+  return `${m}月${day}日(${w}) ${hh}:${mm}`
+}
+
+function matchesSummarySearch(act, tokens) {
+  if (!tokens || tokens.length === 0) return true
+  const haystack = [
+    act.title,
+    act.meeting_point_name,
+    act.meeting_address,
+    act.creator_nickname,
+    act.track_ref,
+    PLATFORM_SEARCH_LABELS[act.track_platform] || '',
+    DIFFICULTY_SEARCH_LABELS[act.difficulty] || '',
+    formatCstShortDateTime(act.start_time),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+  return tokens.every((tok) => haystack.includes(tok))
+}
+
+function normalizePageSize(raw, fallback = 15, min = 5, max = 30) {
+  const n = Math.floor(Number(raw) || fallback)
+  return Math.min(max, Math.max(min, n))
+}
+
 function ok(data) {
   return { errCode: 0, data }
 }
@@ -309,19 +500,7 @@ function buildDetailPayload(activity, registrations, cars, viewerOpenid) {
   }
 }
 
-async function loadActivityBundle(activityId, viewerOpenid) {
-  const actRes = await db.collection(ACT_COL).doc(activityId).get()
-  const activity = actRes.data && actRes.data[0]
-  if (!activity) return null
-
-  const [regRes, carRes] = await Promise.all([
-    db.collection(REG_COL).where({ activity_id: activityId }).get(),
-    db.collection(CAR_COL).where({ activity_id: activityId }).get(),
-  ])
-
-  const regs = regRes.data || []
-  const cars = carRes.data || []
-
+async function assembleResolvedDetailBundle(activity, regs, cars, viewerOpenid) {
   const rawGroupQrcode = String(activity.group_qrcode || '').trim()
   const hasGroupQrcode = Boolean(rawGroupQrcode)
   const isCreator = Boolean(viewerOpenid && activity.creator_openid === viewerOpenid)
@@ -330,7 +509,7 @@ async function loadActivityBundle(activityId, viewerOpenid) {
   )
   const canViewGroupQrcode = hasGroupQrcode && (isCreator || isConfirmedMember)
 
-  // 批量把 cloud:// fileID 转为微信小程序可直接渲染的 https:// 临时 URL
+  // 批量把 cloud:// fileID 转为微信小程序可直接渲染的 https:// URL（支付宝云 env- 直转无额外请求）
   const urlMap = await resolveTempUrlMap([
     activity.cover_image,
     canViewGroupQrcode ? rawGroupQrcode : '',
@@ -358,6 +537,21 @@ async function loadActivityBundle(activityId, viewerOpenid) {
   }))
 
   return buildDetailPayload(resolvedActivity, resolvedRegs, resolvedCars, viewerOpenid)
+}
+
+async function loadActivityBundle(activityId, viewerOpenid) {
+  const actRes = await db.collection(ACT_COL).doc(activityId).get()
+  const activity = actRes.data && actRes.data[0]
+  if (!activity) return null
+
+  const [regRes, carRes] = await Promise.all([
+    db.collection(REG_COL).where({ activity_id: activityId }).limit(500).get(),
+    db.collection(CAR_COL).where({ activity_id: activityId }).limit(500).get(),
+  ])
+
+  const regs = regRes.data || []
+  const cars = carRes.data || []
+  return assembleResolvedDetailBundle(activity, regs, cars, viewerOpenid)
 }
 
 /**
@@ -494,32 +688,84 @@ async function promoteWaitlistInTx(transaction, activityId, activityDoc, candida
 async function buildActivitySummaries(activities, allRegs, allCars, openid) {
   if (!activities || activities.length === 0) return []
 
+  const regsByActId = new Map()
+  for (let i = 0; i < (allRegs || []).length; i += 1) {
+    const r = allRegs[i]
+    if (!r || !r.activity_id) continue
+    let list = regsByActId.get(r.activity_id)
+    if (!list) {
+      list = []
+      regsByActId.set(r.activity_id, list)
+    }
+    list.push(r)
+  }
+
+  const carsByActId = new Map()
+  for (let i = 0; i < (allCars || []).length; i += 1) {
+    const c = allCars[i]
+    if (!c || !c.activity_id) continue
+    let list = carsByActId.get(c.activity_id)
+    if (!list) {
+      list = []
+      carsByActId.set(c.activity_id, list)
+    }
+    list.push(c)
+  }
+
   const items = activities.map((act) => {
-    const actRegs = allRegs.filter((r) => r.activity_id === act._id)
-    const actCars = allCars.filter((c) => c.activity_id === act._id)
-    const confirmedRegs = actRegs.filter((r) => r.status === 'CONFIRMED')
-    const confirmedCount = confirmedRegs.reduce((sum, r) => sum + Number(r.party_size || 1), 0)
-    const pendingCount = actRegs.filter((r) => r.status === 'PENDING_APPROVAL').length
-    const waitlistCount = actRegs.filter((r) => r.status === 'WAITLIST').length
-    const myReg =
-      actRegs.find((r) => r.user_openid === openid && ACTIVE_REG_STATUSES.includes(r.status)) || null
+    const actRegs = regsByActId.get(act._id) || []
+    const actCars = carsByActId.get(act._id) || []
+    const confirmedRegs = []
+    const waitlistRegs = []
+    const occupiedByCarId = new Map()
+    let confirmedCount = 0
+    let pendingCount = 0
+    let myReg = null
+
+    for (let i = 0; i < actRegs.length; i += 1) {
+      const r = actRegs[i]
+      if (r.status === 'CONFIRMED') {
+        confirmedRegs.push(r)
+        const size = Number(r.party_size || 1)
+        confirmedCount += size
+        if (r.travel_mode === 'RIDE' && r.car_id) {
+          occupiedByCarId.set(r.car_id, (occupiedByCarId.get(r.car_id) || 0) + size)
+        }
+      } else if (r.status === 'PENDING_APPROVAL') {
+        pendingCount += 1
+      } else if (r.status === 'WAITLIST') {
+        waitlistRegs.push(r)
+      }
+      if (!myReg && r.user_openid === openid && ACTIVE_REG_STATUSES.includes(r.status)) {
+        myReg = r
+      }
+    }
+
+    const carById = new Map()
+    const carByRegId = new Map()
+    let availableSeats = 0
+    for (let i = 0; i < actCars.length; i += 1) {
+      const c = actCars[i]
+      carById.set(c._id, c)
+      if (c.registration_id) carByRegId.set(c.registration_id, c)
+      if (!c.is_locked) {
+        const occ = occupiedByCarId.get(c._id) || 0
+        availableSeats += Math.max(0, Number(c.total_passenger_seats || 0) - occ)
+      }
+    }
 
     let myBadge = ''
     if (myReg) {
       if (myReg.status === 'PENDING_APPROVAL') {
         myBadge = '待审核'
       } else if (myReg.status === 'WAITLIST') {
-        const sortedW = actRegs
-          .filter((r) => r.status === 'WAITLIST')
-          .sort((a, b) => a.created_at - b.created_at)
-        const pos = sortedW.findIndex((r) => r._id === myReg._id) + 1
+        waitlistRegs.sort((a, b) => Number(a.created_at || 0) - Number(b.created_at || 0))
+        const pos = waitlistRegs.findIndex((r) => r._id === myReg._id) + 1
         myBadge = `候补第${pos}位`
       } else if (myReg.travel_mode === 'DRIVE_SHARE') {
-        const myCar = actCars.find((c) => c.registration_id === myReg._id)
+        const myCar = carByRegId.get(myReg._id)
         if (myCar) {
-          const occupied = confirmedRegs
-            .filter((r) => r.travel_mode === 'RIDE' && r.car_id === myCar._id)
-            .reduce((sum, p) => sum + Number(p.party_size || 1), 0)
+          const occupied = occupiedByCarId.get(myCar._id) || 0
           const rem = Math.max(0, Number(myCar.total_passenger_seats || 0) - occupied)
           myBadge = myCar.is_locked ? '车主·已锁车' : `车主·余${rem}座`
         } else {
@@ -531,7 +777,7 @@ async function buildActivitySummaries(activities, allRegs, allCars, openid) {
         myBadge = '自行前往'
       } else if (myReg.travel_mode === 'RIDE') {
         if (myReg.car_id) {
-          const car = actCars.find((c) => c._id === myReg.car_id)
+          const car = carById.get(myReg.car_id)
           myBadge = car ? `已上[${car.driver_nickname}]的车` : '已上车'
         } else {
           myBadge = '待拼车'
@@ -539,20 +785,11 @@ async function buildActivitySummaries(activities, allRegs, allCars, openid) {
       }
     }
 
-    const availableSeats = actCars
-      .filter((c) => !c.is_locked)
-      .reduce((sum, c) => {
-        const occ = confirmedRegs
-          .filter((r) => r.travel_mode === 'RIDE' && r.car_id === c._id)
-          .reduce((s, p) => s + Number(p.party_size || 1), 0)
-        return sum + Math.max(0, Number(c.total_passenger_seats || 0) - occ)
-      }, 0)
-
     return {
       ...act,
       confirmed_count: confirmedCount,
       pending_count: pendingCount,
-      waitlist_count: waitlistCount,
+      waitlist_count: waitlistRegs.length,
       available_seats: availableSeats,
       my_badge: myBadge,
       my_status: myReg ? myReg.status : null,
@@ -561,15 +798,17 @@ async function buildActivitySummaries(activities, allRegs, allCars, openid) {
   })
 
   const listUrlMap = await resolveTempUrlMap(
-    items.flatMap((a) => [a.cover_image, a.creator_avatar, ...(a.track_images || [])]),
+    items.flatMap((a) => [a.cover_image, a.creator_avatar]),
   )
   return items.map((a) => ({
     ...a,
+    description: '',
+    extra_disclaimer: '',
     cover_image: applyTempUrl(a.cover_image, listUrlMap),
     group_qrcode: '',
-    has_group_qrcode: Boolean(String(a.group_qrcode || '').trim()),
+    has_group_qrcode: false,
     creator_avatar: applyTempUrl(a.creator_avatar, listUrlMap),
-    track_images: (a.track_images || []).map((img) => applyTempUrl(img, listUrlMap)),
+    track_images: [],
   }))
 }
 
@@ -578,50 +817,200 @@ module.exports = {
     const openid = verifyToken(params.token)
     if (!openid) return fail('UNAUTHORIZED', '登录状态已过期，请重试')
 
-    const [createdRes, myRegsRes] = await Promise.all([
-      db.collection(ACT_COL).where({ creator_openid: openid }).orderBy('created_at', 'desc').get(),
-      db.collection(REG_COL).where({ user_openid: openid }).orderBy('updated_at', 'desc').get(),
+    const pageSize = normalizePageSize(params.pageSize, 15, 5, 30)
+
+    const [createdRes, createdCountRes, joinedActIds] = await Promise.all([
+      db
+        .collection(ACT_COL)
+        .where({ creator_openid: openid })
+        .field(SUMMARY_ACT_FIELDS)
+        .orderBy('created_at', 'desc')
+        .limit(pageSize + 1)
+        .get(),
+      db.collection(ACT_COL).where({ creator_openid: openid }).count(),
+      fetchUserJoinedActivityIds(openid),
     ])
 
-    const createdActivities = createdRes.data || []
-    const createdMap = new Map(createdActivities.map((a) => [a._id, a]))
-    const allMyRegs = (myRegsRes.data || []).filter((r) => ACTIVE_REG_STATUSES.includes(r.status))
-    const joinedActIds = [...new Set(allMyRegs.map((r) => r.activity_id))]
-    const missingJoinedIds = joinedActIds.filter((id) => !createdMap.has(id))
+    const rawCreated = (createdRes && createdRes.data) || []
+    const createdHasMore = rawCreated.length > pageSize
+    const createdActivities = rawCreated.slice(0, pageSize)
+    const createdTotal = Number(
+      createdCountRes && typeof createdCountRes.total === 'number'
+        ? createdCountRes.total
+        : createdActivities.length,
+    )
 
-    let extraJoinedActivities = []
-    if (missingJoinedIds.length > 0) {
-      const extraRes = await db
-        .collection(ACT_COL)
-        .where({ _id: cmd.in(missingJoinedIds) })
-        .get()
-      extraJoinedActivities = extraRes.data || []
-    }
+    const joinedPage = await fetchJoinedActivitiesPage(joinedActIds, 0, pageSize)
+    const joinedActivities = joinedPage.activities
 
-    const unionActivities = [...createdActivities, ...extraJoinedActivities]
+    const unionMap = new Map()
+    createdActivities.forEach((a) => unionMap.set(a._id, a))
+    joinedActivities.forEach((a) => {
+      if (!unionMap.has(a._id)) unionMap.set(a._id, a)
+    })
+    const unionActivities = [...unionMap.values()]
     const unionIds = unionActivities.map((a) => a._id)
 
     let allRegs = []
     let allCars = []
     if (unionIds.length > 0) {
-      const [regBatch, carBatch] = await Promise.all([
-        db.collection(REG_COL).where({ activity_id: cmd.in(unionIds) }).get(),
-        db.collection(CAR_COL).where({ activity_id: cmd.in(unionIds), status: 'ACTIVE' }).get(),
+      ;[allRegs, allCars] = await Promise.all([
+        fetchAllByIn(REG_COL, 'activity_id', unionIds, {}, SUMMARY_REG_FIELDS),
+        fetchAllByIn(CAR_COL, 'activity_id', unionIds, { status: 'ACTIVE' }, SUMMARY_CAR_FIELDS),
       ])
-      allRegs = regBatch.data || []
-      allCars = carBatch.data || []
     }
 
     const resolvedSummaries = await buildActivitySummaries(unionActivities, allRegs, allCars, openid)
     const summaryMap = new Map(resolvedSummaries.map((item) => [item._id, item]))
 
     const created = createdActivities.map((a) => summaryMap.get(a._id)).filter(Boolean)
-    const joined = joinedActIds
-      .map((id) => summaryMap.get(id))
-      .filter(Boolean)
-      .sort((a, b) => Number(b.start_time || 0) - Number(a.start_time || 0))
+    const joined = joinedActivities.map((a) => summaryMap.get(a._id)).filter(Boolean)
 
-    return ok({ joined, created })
+    return ok({
+      joined,
+      created,
+      joinedHasMore: joinedPage.hasMore,
+      createdHasMore,
+      joinedTotal: joinedPage.total,
+      createdTotal,
+    })
+  },
+
+  async listMyActivitiesPage(params = {}) {
+    const openid = verifyToken(params.token)
+    if (!openid) return fail('UNAUTHORIZED', '登录状态已过期，请重试')
+
+    const tab = params.tab === 'created' ? 'created' : 'joined'
+    const page = Math.max(1, Math.floor(Number(params.page) || 1))
+    const pageSize = normalizePageSize(params.pageSize, 15, 5, 30)
+    const skip = (page - 1) * pageSize
+
+    let activities = []
+    let hasMore = false
+    let total = 0
+
+    if (tab === 'created') {
+      const [pageRes, countRes] = await Promise.all([
+        db
+          .collection(ACT_COL)
+          .where({ creator_openid: openid })
+          .field(SUMMARY_ACT_FIELDS)
+          .orderBy('created_at', 'desc')
+          .skip(skip)
+          .limit(pageSize + 1)
+          .get(),
+        db.collection(ACT_COL).where({ creator_openid: openid }).count(),
+      ])
+      const raw = (pageRes && pageRes.data) || []
+      activities = raw.slice(0, pageSize)
+      hasMore = raw.length > pageSize
+      total = Number(
+        countRes && typeof countRes.total === 'number' ? countRes.total : raw.length,
+      )
+    } else {
+      const joinedActIds = await fetchUserJoinedActivityIds(openid)
+      const joinedPage = await fetchJoinedActivitiesPage(joinedActIds, skip, pageSize)
+      activities = joinedPage.activities
+      hasMore = joinedPage.hasMore
+      total = joinedPage.total
+    }
+
+    const summaryIds = activities.map((a) => a._id)
+    let allRegs = []
+    let allCars = []
+    if (summaryIds.length > 0) {
+      ;[allRegs, allCars] = await Promise.all([
+        fetchAllByIn(REG_COL, 'activity_id', summaryIds, {}, SUMMARY_REG_FIELDS),
+        fetchAllByIn(CAR_COL, 'activity_id', summaryIds, { status: 'ACTIVE' }, SUMMARY_CAR_FIELDS),
+      ])
+    }
+
+    const items = await buildActivitySummaries(activities, allRegs, allCars, openid)
+    return ok({ items, hasMore, total, page })
+  },
+
+  async searchMyActivities(params = {}) {
+    const openid = verifyToken(params.token)
+    if (!openid) return fail('UNAUTHORIZED', '登录状态已过期，请重试')
+
+    const keyword = String(params.keyword || '').trim().toLowerCase()
+    if (!keyword) return ok({ joined: [], created: [] })
+
+    const tab =
+      params.tab === 'joined' || params.tab === 'created' ? params.tab : 'all'
+    const limit = normalizePageSize(params.limit, 30, 10, 50)
+    const tokens = keyword.split(/\s+/).filter(Boolean)
+    if (tokens.length === 0) return ok({ joined: [], created: [] })
+
+    let matchedCreated = []
+    let matchedJoined = []
+
+    const tasks = []
+    if (tab === 'all' || tab === 'created') {
+      tasks.push(
+        fetchAllDocs(
+          () =>
+            db
+              .collection(ACT_COL)
+              .where({ creator_openid: openid })
+              .field(SUMMARY_ACT_FIELDS)
+              .orderBy('created_at', 'desc'),
+          500,
+          2000,
+        ).then((allCreated) => {
+          matchedCreated = allCreated
+            .filter((act) => matchesSummarySearch(act, tokens))
+            .slice(0, limit)
+        }),
+      )
+    }
+
+    if (tab === 'all' || tab === 'joined') {
+      tasks.push(
+        (async () => {
+          const joinedActIds = await fetchUserJoinedActivityIds(openid)
+          if (joinedActIds.length === 0) return
+          const allJoined = await fetchAllByIn(
+            ACT_COL,
+            '_id',
+            joinedActIds,
+            {},
+            SUMMARY_ACT_FIELDS,
+          )
+          allJoined.sort((a, b) => Number(b.start_time || 0) - Number(a.start_time || 0))
+          matchedJoined = allJoined
+            .filter((act) => matchesSummarySearch(act, tokens))
+            .slice(0, limit)
+        })(),
+      )
+    }
+
+    await Promise.all(tasks)
+
+    const unionMap = new Map()
+    matchedCreated.forEach((a) => unionMap.set(a._id, a))
+    matchedJoined.forEach((a) => {
+      if (!unionMap.has(a._id)) unionMap.set(a._id, a)
+    })
+    const unionActivities = [...unionMap.values()]
+    const unionIds = unionActivities.map((a) => a._id)
+
+    let allRegs = []
+    let allCars = []
+    if (unionIds.length > 0) {
+      ;[allRegs, allCars] = await Promise.all([
+        fetchAllByIn(REG_COL, 'activity_id', unionIds, {}, SUMMARY_REG_FIELDS),
+        fetchAllByIn(CAR_COL, 'activity_id', unionIds, { status: 'ACTIVE' }, SUMMARY_CAR_FIELDS),
+      ])
+    }
+
+    const resolvedSummaries = await buildActivitySummaries(unionActivities, allRegs, allCars, openid)
+    const summaryMap = new Map(resolvedSummaries.map((item) => [item._id, item]))
+
+    return ok({
+      joined: matchedJoined.map((a) => summaryMap.get(a._id)).filter(Boolean),
+      created: matchedCreated.map((a) => summaryMap.get(a._id)).filter(Boolean),
+    })
   },
 
   async listMyActivities(params = {}) {
@@ -629,25 +1018,23 @@ module.exports = {
     if (!openid) return fail('UNAUTHORIZED', '登录状态已过期，请重试')
     const tab = params.tab === 'created' ? 'created' : 'joined'
 
-    const [createdRes, myRegsRes] = await Promise.all([
-      db.collection(ACT_COL).where({ creator_openid: openid }).orderBy('created_at', 'desc').get(),
-      db.collection(REG_COL).where({ user_openid: openid }).orderBy('updated_at', 'desc').get(),
-    ])
-
-    const allMyRegs = (myRegsRes.data || []).filter((r) => ACTIVE_REG_STATUSES.includes(r.status))
     let activities = []
-
     if (tab === 'created') {
-      activities = createdRes.data || []
+      activities = await fetchAllDocs(
+        () =>
+          db
+            .collection(ACT_COL)
+            .where({ creator_openid: openid })
+            .field(SUMMARY_ACT_FIELDS)
+            .orderBy('created_at', 'desc'),
+        500,
+        2000,
+      )
     } else {
-      const actIds = [...new Set(allMyRegs.map((r) => r.activity_id))]
+      const actIds = await fetchUserJoinedActivityIds(openid)
       if (actIds.length > 0) {
-        const joinedRes = await db
-          .collection(ACT_COL)
-          .where({ _id: cmd.in(actIds) })
-          .orderBy('start_time', 'desc')
-          .get()
-        activities = joinedRes.data || []
+        activities = await fetchAllByIn(ACT_COL, '_id', actIds, {}, SUMMARY_ACT_FIELDS)
+        activities.sort((a, b) => Number(b.start_time || 0) - Number(a.start_time || 0))
       }
     }
 
@@ -655,12 +1042,10 @@ module.exports = {
     let allRegs = []
     let allCars = []
     if (summaryIds.length > 0) {
-      const [regBatch, carBatch] = await Promise.all([
-        db.collection(REG_COL).where({ activity_id: cmd.in(summaryIds) }).get(),
-        db.collection(CAR_COL).where({ activity_id: cmd.in(summaryIds), status: 'ACTIVE' }).get(),
+      ;[allRegs, allCars] = await Promise.all([
+        fetchAllByIn(REG_COL, 'activity_id', summaryIds, {}, SUMMARY_REG_FIELDS),
+        fetchAllByIn(CAR_COL, 'activity_id', summaryIds, { status: 'ACTIVE' }, SUMMARY_CAR_FIELDS),
       ])
-      allRegs = regBatch.data || []
-      allCars = carBatch.data || []
     }
 
     const resolvedItems = await buildActivitySummaries(activities, allRegs, allCars, openid)
@@ -748,21 +1133,27 @@ module.exports = {
     const now = Date.now()
 
     const transaction = await db.startTransaction()
+    const actDocBase = {
+      creator_openid: openid,
+      creator_nickname: user.nickname,
+      creator_avatar: user.avatar_url,
+      ...clean,
+      confirmed_count: creatorReg ? creatorReg.party_size : 0,
+      status: 'OPEN',
+      created_at: now,
+      updated_at: now,
+    }
+    const createdRegs = []
+    const createdCars = []
+    let createdActId = ''
+
     try {
-      const actAddRes = await transaction.collection(ACT_COL).add({
-        creator_openid: openid,
-        creator_nickname: user.nickname,
-        creator_avatar: user.avatar_url,
-        ...clean,
-        confirmed_count: creatorReg ? creatorReg.party_size : 0,
-        status: 'OPEN',
-        created_at: now,
-        updated_at: now,
-      })
+      const actAddRes = await transaction.collection(ACT_COL).add(actDocBase)
+      createdActId = actAddRes.id
 
       if (creatorReg) {
-        const regAddRes = await transaction.collection(REG_COL).add({
-          activity_id: actAddRes.id,
+        const regDocBase = {
+          activity_id: createdActId,
           user_openid: openid,
           user_nickname: user.nickname,
           user_avatar: user.avatar_url,
@@ -781,11 +1172,13 @@ module.exports = {
           _pending_car: creatorReg.carDraft || null,
           created_at: now,
           updated_at: now,
-        })
+        }
+        const regAddRes = await transaction.collection(REG_COL).add(regDocBase)
+        createdRegs.push({ _id: regAddRes.id, ...regDocBase })
 
         if (creatorReg.travel_mode === 'DRIVE_SHARE' && creatorReg.carDraft) {
-          await transaction.collection(CAR_COL).add({
-            activity_id: actAddRes.id,
+          const carDocBase = {
+            activity_id: createdActId,
             registration_id: regAddRes.id,
             driver_openid: openid,
             driver_nickname: user.nickname,
@@ -802,15 +1195,29 @@ module.exports = {
             status: 'ACTIVE',
             created_at: now,
             updated_at: now,
-          })
+          }
+          const carAddRes = await transaction.collection(CAR_COL).add(carDocBase)
+          createdCars.push({ _id: carAddRes.id, ...carDocBase })
         }
       }
 
       await transaction.commit()
-      return ok({ _id: actAddRes.id })
     } catch (err) {
       await transaction.rollback()
       return fail('CREATE_FAIL', err.message || '发布失败，请重试')
+    }
+
+    try {
+      const detail = await assembleResolvedDetailBundle(
+        { _id: createdActId, ...actDocBase },
+        createdRegs,
+        createdCars,
+        openid,
+      )
+      return ok({ _id: createdActId, ...detail })
+    } catch (bundleErr) {
+      console.warn('[hiking-co] createActivity bundle fallback:', bundleErr && bundleErr.message)
+      return ok({ _id: createdActId })
     }
   },
 

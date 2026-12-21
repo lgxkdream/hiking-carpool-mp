@@ -38,7 +38,7 @@
       <view class="cta-row">
         <button class="btn-primary create-cta" @click="goCreate">+ 发起同行行程</button>
         <button
-          v-if="createdList.length > 0"
+          v-if="createdTotal > 0 || createdList.length > 0"
           class="btn-outline clone-cta"
           @click="onPickCloneActivity"
         >
@@ -54,7 +54,7 @@
           @click="switchTab('joined')"
         >
           <text>我参与的</text>
-          <text v-if="filteredJoined.length" class="tab-num">{{ filteredJoined.length }}</text>
+          <text v-if="joinedTabCount > 0" class="tab-num">{{ joinedTabCount }}</text>
         </view>
         <view
           class="tab-btn"
@@ -62,7 +62,7 @@
           @click="switchTab('created')"
         >
           <text>我发起的</text>
-          <text v-if="filteredCreated.length" class="tab-num">{{ filteredCreated.length }}</text>
+          <text v-if="createdTabCount > 0" class="tab-num">{{ createdTabCount }}</text>
         </view>
         <view
           class="tab-search-trigger"
@@ -92,12 +92,28 @@
             placeholder-style="color: #9AA9A3"
             @focus="searchFocus = true"
             @blur="searchFocus = false"
+            @confirm="onSearchConfirm"
           />
           <view v-if="searchQuery" class="search-clear" @click="clearSearchQuery">
             <text class="search-clear-txt">×</text>
           </view>
         </view>
         <text class="search-cancel" @click="closeSearch">取消</text>
+      </view>
+
+      <!-- 两段式搜索提示条 -->
+      <view
+        v-if="searchOpen && isSearching && (cloudSearching || canOfferCloudSearch || isCloudResultActive)"
+        class="search-scope-bar"
+      >
+        <text v-if="cloudSearching" class="scope-hint">正在搜索全部历史行程...</text>
+        <template v-else-if="canOfferCloudSearch">
+          <text class="scope-hint">当前仅筛选已加载的行程</text>
+          <text class="scope-action" @click="triggerCloudSearch">搜索全部历史 ›</text>
+        </template>
+        <text v-else-if="isCloudResultActive" class="scope-hint">
+          已搜索全部历史 · 共匹配 {{ cloudTotalMatches }} 场
+        </text>
       </view>
 
       <!-- 行程列表（AllTrails / Airbnb 大封面卡片风格） -->
@@ -114,6 +130,14 @@
         >
           「{{ activeTab === 'joined' ? '我发起的' : '我参与的' }}」有 {{ otherTabMatchCount }} 条匹配 · 点击切换 ›
         </text>
+        <view
+          v-if="canOfferCloudSearch && !cloudSearching"
+          class="empty-cloud-btn"
+          @click="triggerCloudSearch"
+        >
+          <text>在全部历史中搜索「{{ searchQuery.trim() }}」›</text>
+        </view>
+        <text v-else-if="cloudSearching" class="empty-sub empty-searching">正在搜索全部历史...</text>
         <text class="empty-reset-btn" @click="clearSearchQuery">清空搜索</text>
       </view>
 
@@ -189,6 +213,27 @@
           </view>
         </view>
       </view>
+
+      <!-- 分页页脚 -->
+      <view
+        v-if="!loading && currentList.length > 0 && !isSearching"
+        class="list-footer"
+      >
+        <text v-if="loadingMore" class="footer-txt">正在加载更多行程...</text>
+        <text
+          v-else-if="currentHasMore"
+          class="footer-load-btn"
+          @click="loadMoreForTab(activeTab)"
+        >
+          加载更多行程
+        </text>
+        <text
+          v-else-if="currentTotal > 0 && currentList.length >= 5"
+          class="footer-txt"
+        >
+          已显示全部 {{ currentTotal }} 场行程
+        </text>
+      </view>
     </view>
 
     <ProfileModal
@@ -202,6 +247,10 @@
     <CloneHistoryModal
       :visible="showCloneModal"
       :activities="createdList"
+      :has-more="createdHasMore"
+      :loading-more="loadingMore"
+      :total="createdTotal"
+      @load-more="loadMoreForTab('created')"
       @close="showCloneModal = false"
       @select="onSelectCloneActivity"
     />
@@ -209,8 +258,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import { computed, nextTick, ref, watch } from 'vue'
+import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
 import { api } from '@/api'
 import CloneHistoryModal from '@/components/CloneHistoryModal.vue'
 import NavBar from '@/components/NavBar.vue'
@@ -221,40 +270,135 @@ import { formatShortDateTime } from '@/utils/format'
 import { isDefaultNickname, isProfileComplete } from '@/utils/profile'
 import { matchesActivityQuery } from '@/utils/search'
 
+const HOME_PAGE_SIZE = 15
+
 const activeTab = ref<'joined' | 'created'>('created')
 const joinedList = ref<ActivitySummary[]>([])
 const createdList = ref<ActivitySummary[]>([])
+const joinedPage = ref(1)
+const createdPage = ref(1)
+const joinedHasMore = ref(false)
+const createdHasMore = ref(false)
+const joinedTotal = ref(0)
+const createdTotal = ref(0)
 const loading = ref(false)
+const loadingMore = ref(false)
 const showProfile = ref(false)
 const showCloneModal = ref(false)
 const profileReasonTip = ref('')
-const user = ref<UserProfile | null>(null)
+const user = ref<UserProfile | null>(api.getCachedUser())
 const searchOpen = ref(false)
 const searchFocus = ref(false)
 const searchQuery = ref('')
+const cloudSearchKeyword = ref('')
+const cloudSearching = ref(false)
+const cloudSearchJoined = ref<ActivitySummary[]>([])
+const cloudSearchCreated = ref<ActivitySummary[]>([])
+let loadedOnce = false
+let hasUserSwitchedTab = false
 let pendingAfterProfile: (() => void) | null = null
+
+// 冷启动 0ms 本地快照渲染（SWR：首次 onShow 仍在后台静默拉取最新第 1 页）
+const persistedOverview = api.getPersistedOverview()
+if (persistedOverview) {
+  joinedList.value = persistedOverview.joined
+  createdList.value = persistedOverview.created
+  joinedHasMore.value = persistedOverview.joinedHasMore
+  createdHasMore.value = persistedOverview.createdHasMore
+  joinedTotal.value = persistedOverview.joinedTotal
+  createdTotal.value = persistedOverview.createdTotal
+  if (persistedOverview.joined.length > 0 && persistedOverview.created.length === 0) {
+    activeTab.value = 'joined'
+  }
+}
 
 const isSearching = computed(() => Boolean(searchQuery.value.trim()))
 
-const filteredJoined = computed(() =>
-  isSearching.value
-    ? joinedList.value.filter((a) => matchesActivityQuery(a, searchQuery.value))
-    : joinedList.value,
+const isCloudResultActive = computed(
+  () => isSearching.value && cloudSearchKeyword.value === searchQuery.value.trim(),
 )
 
-const filteredCreated = computed(() =>
-  isSearching.value
-    ? createdList.value.filter((a) => matchesActivityQuery(a, searchQuery.value))
-    : createdList.value,
+const canOfferCloudSearch = computed(
+  () =>
+    isSearching.value &&
+    !isCloudResultActive.value &&
+    (joinedHasMore.value || createdHasMore.value),
+)
+
+const filteredJoined = computed(() => {
+  if (!isSearching.value) return joinedList.value
+  if (isCloudResultActive.value) return cloudSearchJoined.value
+  return joinedList.value.filter((a) => matchesActivityQuery(a, searchQuery.value))
+})
+
+const filteredCreated = computed(() => {
+  if (!isSearching.value) return createdList.value
+  if (isCloudResultActive.value) return cloudSearchCreated.value
+  return createdList.value.filter((a) => matchesActivityQuery(a, searchQuery.value))
+})
+
+const joinedTabCount = computed(() =>
+  isSearching.value ? filteredJoined.value.length : joinedTotal.value,
+)
+
+const createdTabCount = computed(() =>
+  isSearching.value ? filteredCreated.value.length : createdTotal.value,
+)
+
+const cloudTotalMatches = computed(
+  () => cloudSearchJoined.value.length + cloudSearchCreated.value.length,
 )
 
 const currentList = computed(() =>
   activeTab.value === 'joined' ? filteredJoined.value : filteredCreated.value,
 )
 
+const currentHasMore = computed(() =>
+  activeTab.value === 'joined' ? joinedHasMore.value : createdHasMore.value,
+)
+
+const currentTotal = computed(() =>
+  activeTab.value === 'joined' ? joinedTotal.value : createdTotal.value,
+)
+
 const otherTabMatchCount = computed(() =>
   activeTab.value === 'joined' ? filteredCreated.value.length : filteredJoined.value.length,
 )
+
+watch(searchQuery, (val) => {
+  if (val.trim() !== cloudSearchKeyword.value) {
+    resetCloudSearch()
+  }
+})
+
+function resetCloudSearch() {
+  cloudSearchKeyword.value = ''
+  cloudSearchJoined.value = []
+  cloudSearchCreated.value = []
+}
+
+async function triggerCloudSearch() {
+  const keyword = searchQuery.value.trim()
+  if (!keyword || cloudSearching.value) return
+  cloudSearching.value = true
+  try {
+    const res = await api.searchMyActivities(keyword, 'all')
+    if (searchQuery.value.trim() !== keyword) return
+    cloudSearchJoined.value = res.joined
+    cloudSearchCreated.value = res.created
+    cloudSearchKeyword.value = keyword
+  } catch (err: any) {
+    uni.showToast({ title: err.message || '历史搜索失败，请稍后重试', icon: 'none' })
+  } finally {
+    cloudSearching.value = false
+  }
+}
+
+function onSearchConfirm() {
+  if (canOfferCloudSearch.value) {
+    triggerCloudSearch()
+  }
+}
 
 function toggleSearchBar() {
   if (searchOpen.value) {
@@ -270,6 +414,7 @@ function toggleSearchBar() {
 
 function clearSearchQuery() {
   searchQuery.value = ''
+  resetCloudSearch()
   searchFocus.value = false
   nextTick(() => {
     searchFocus.value = true
@@ -279,10 +424,12 @@ function clearSearchQuery() {
 function closeSearch() {
   searchFocus.value = false
   searchQuery.value = ''
+  resetCloudSearch()
   searchOpen.value = false
 }
 
 function switchToOtherTab() {
+  hasUserSwitchedTab = true
   activeTab.value = activeTab.value === 'joined' ? 'created' : 'joined'
 }
 
@@ -300,15 +447,34 @@ const userInitial = computed(() => {
   return name.slice(0, 1)
 })
 
+function appendUniqueById(existing: ActivitySummary[], incoming: ActivitySummary[]): ActivitySummary[] {
+  const seen = new Set(existing.map((item) => item._id))
+  const merged = [...existing]
+  incoming.forEach((item) => {
+    if (!seen.has(item._id)) {
+      seen.add(item._id)
+      merged.push(item)
+    }
+  })
+  return merged
+}
+
 async function loadData(force = false) {
   const isEmpty = joinedList.value.length === 0 && createdList.value.length === 0
   if (isEmpty) loading.value = true
   try {
     user.value = await api.ensureSession()
-    const { joined, created } = await api.listMyActivitiesOverview({ force })
-    joinedList.value = joined
-    createdList.value = created
-    if (joined.length > 0 && created.length === 0) {
+    const overview = await api.listMyActivitiesOverview({ force, pageSize: HOME_PAGE_SIZE })
+    joinedList.value = overview.joined
+    createdList.value = overview.created
+    joinedPage.value = 1
+    createdPage.value = 1
+    joinedHasMore.value = overview.joinedHasMore
+    createdHasMore.value = overview.createdHasMore
+    joinedTotal.value = overview.joinedTotal
+    createdTotal.value = overview.createdTotal
+    loadedOnce = true
+    if (!hasUserSwitchedTab && overview.joined.length > 0 && overview.created.length === 0) {
       activeTab.value = 'joined'
     }
   } catch (err: any) {
@@ -318,16 +484,50 @@ async function loadData(force = false) {
   }
 }
 
+async function loadMoreForTab(tab: 'joined' | 'created') {
+  if (loadingMore.value) return
+  const hasMore = tab === 'joined' ? joinedHasMore.value : createdHasMore.value
+  if (!hasMore) return
+  const nextPage = (tab === 'joined' ? joinedPage.value : createdPage.value) + 1
+  loadingMore.value = true
+  try {
+    const res = await api.listMyActivitiesPage(tab, nextPage, HOME_PAGE_SIZE)
+    if (tab === 'joined') {
+      joinedList.value = appendUniqueById(joinedList.value, res.items)
+      joinedPage.value = res.page
+      joinedHasMore.value = res.hasMore
+      joinedTotal.value = res.total
+    } else {
+      createdList.value = appendUniqueById(createdList.value, res.items)
+      createdPage.value = res.page
+      createdHasMore.value = res.hasMore
+      createdTotal.value = res.total
+    }
+  } catch (err: any) {
+    uni.showToast({ title: err.message || '加载更多失败', icon: 'none' })
+  } finally {
+    loadingMore.value = false
+  }
+}
+
 onShow(() => {
+  if (loadedOnce && !api.isOverviewStale()) return
   loadData(false)
 })
 
 onPullDownRefresh(async () => {
+  resetCloudSearch()
   await loadData(true)
   uni.stopPullDownRefresh()
 })
 
+onReachBottom(() => {
+  if (isSearching.value || loading.value) return
+  loadMoreForTab(activeTab.value)
+})
+
 function switchTab(tab: 'joined' | 'created') {
+  hasUserSwitchedTab = true
   activeTab.value = tab
 }
 
@@ -674,6 +874,65 @@ function onProfileSaved(updated: UserProfile) {
   padding: 10rpx 28rpx;
   border-radius: $radius-pill;
   background-color: $color-bg;
+  border: 1.5rpx solid $color-border;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: $color-text-secondary;
+}
+
+.search-scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 0 8rpx;
+  margin-top: -8rpx;
+  margin-bottom: 20rpx;
+}
+
+.scope-hint {
+  font-size: 22rpx;
+  color: $color-text-muted;
+}
+
+.scope-action {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $color-accent;
+  flex-shrink: 0;
+}
+
+.empty-cloud-btn {
+  display: inline-block;
+  margin-top: 18rpx;
+  margin-right: 14rpx;
+  padding: 10rpx 28rpx;
+  border-radius: $radius-pill;
+  background-color: $color-accent-light;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $color-accent;
+}
+
+.empty-searching {
+  margin-top: 14rpx;
+}
+
+.list-footer {
+  padding: 10rpx 0 18rpx;
+  text-align: center;
+}
+
+.footer-txt {
+  font-size: 23rpx;
+  color: $color-text-muted;
+}
+
+.footer-load-btn {
+  display: inline-block;
+  padding: 12rpx 34rpx;
+  border-radius: $radius-pill;
+  background-color: #ffffff;
   border: 1.5rpx solid $color-border;
   font-size: 24rpx;
   font-weight: 600;
