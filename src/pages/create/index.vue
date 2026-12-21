@@ -6,7 +6,7 @@
       <view v-if="mode === 'clone' && clonedFromTitle" class="clone-banner">
         <text class="clone-banner-ico">↺</text>
         <text class="clone-banner-txt">
-          已复用路线模板「{{ clonedFromTitle }}」，请核对活动标题并重选出发日期与群码
+          已复用路线模板「{{ clonedFromTitle }}」，请核对行程标题并重选出发日期与群码
         </text>
       </view>
 
@@ -20,7 +20,7 @@
       <!-- 行程封面选择器（与两步路轨迹截图分离） -->
       <view class="field">
         <view class="cover-label-row">
-          <text class="label no-mb">活动封面</text>
+          <text class="label no-mb">行程封面</text>
           <text class="cover-mode-tip">{{ coverModeTip }}</text>
         </view>
 
@@ -88,7 +88,7 @@
       </view>
 
       <view class="field">
-        <text class="label required">活动标题</text>
+        <text class="label required">行程标题</text>
         <input
           v-model="form.title"
           class="input"
@@ -162,11 +162,11 @@
             <view class="picker-box time">{{ deadlineTime }}</view>
           </picker>
         </view>
-        <text class="hint">截止前队员可自由取消或换车；默认设为出发前 12 小时。</text>
+        <text class="hint">截止前队友可自由取消或换车；默认设为出发前 12 小时。</text>
       </view>
 
       <view class="field no-mb">
-        <text class="label">活动群二维码（选填）</text>
+        <text class="label">行程群二维码（选填）</text>
         <view v-if="form.group_qrcode" class="qr-preview-row">
           <view class="qr-thumb-wrap">
             <image
@@ -178,7 +178,7 @@
             <view class="del-badge" @click.stop="form.group_qrcode = ''">×</view>
           </view>
           <view class="qr-meta">
-            <text class="qr-meta-title">已上传活动微信群二维码</text>
+            <text class="qr-meta-title">已上传行程微信群二维码</text>
             <text class="qr-meta-sub">点击图片可预览放大，点右上角 × 移除</text>
             <button class="qr-replace-btn" @click="onChooseGroupQrcode">更换二维码</button>
           </view>
@@ -186,11 +186,11 @@
         <view v-else class="qr-upload-box" @click="onChooseGroupQrcode">
           <text class="qr-upload-plus">+</text>
           <view class="qr-upload-texts">
-            <text class="qr-upload-title">上传活动微信群二维码</text>
+            <text class="qr-upload-title">上传行程微信群二维码</text>
             <text class="qr-upload-sub">仅已确认报名队友与发起人可见，支持长按识别进群</text>
           </view>
         </view>
-        <text class="hint">微信群码 7 天有效，过期后可在编辑页随时更换；复用历史活动时不带入旧群码。</text>
+        <text class="hint">微信群码 7 天有效，过期后可在编辑页随时更换；复用历史行程时不带入旧群码。</text>
       </view>
     </view>
 
@@ -291,7 +291,7 @@
       </view>
 
       <view class="field">
-        <text class="label">装备与费用 AA 说明（选填）</text>
+        <text class="label">行程与装备说明（选填）</text>
         <textarea
           v-model="form.description"
           class="textarea"
@@ -328,7 +328,7 @@
         {{
           creatorJoinSelf
             ? '发布后自动为你报名并计入人数，后续可在详情页随时修改。'
-            : '本次仅发布活动，暂不为自己报名（后续可在详情页随时报名）。'
+            : '本次仅发布行程，暂不为自己报名（后续可在详情页随时报名）。'
         }}
       </text>
 
@@ -361,6 +361,9 @@
           maxlength="40"
           placeholder="同伴简短备注（选填，如：家属、朋友小周）"
         />
+        <text v-if="creatorReg.party_size > 1" class="hint">
+          同伴将与你作为一个整体占用名额和同一辆车的连续座位。
+        </text>
       </view>
 
       <view class="field">
@@ -412,12 +415,12 @@
           :reference-lat="form.meeting_lat || undefined"
           :reference-lng="form.meeting_lng || undefined"
         />
-        <text class="sub-label mt-16">车辆备注 / 油费分摊说明（选填）</text>
+        <text class="sub-label mt-16">车辆备注（选填）</text>
         <input
           v-model="creatorReg.car_note"
           class="input"
           maxlength="100"
-          placeholder="如：SUV后备箱大，油费过路费车内AA"
+          placeholder="如：SUV后备箱大，油费过路费车内线下AA，不抽烟"
         />
       </view>
 
@@ -449,8 +452,8 @@
         <input
           v-model="creatorReg.remark"
           class="input"
-          maxlength="120"
-          placeholder="如：体能/配速、装备情况等"
+          maxlength="160"
+          placeholder="如：体能/配速、装备情况、是否带狗等"
         />
       </view>
 
@@ -681,7 +684,7 @@ onLoad(async (options) => {
     mode.value = incomingMode
     targetId.value = id
     uni.setNavigationBarTitle({
-      title: incomingMode === 'edit' ? '编辑活动' : '复制历史活动',
+      title: incomingMode === 'edit' ? '编辑行程' : '复用历史行程',
     })
     try {
       const detail = await api.getActivityDetail(id)
@@ -719,7 +722,7 @@ onLoad(async (options) => {
         deadlineTime.value = formatTimeInput(a.deadline_time)
       }
     } catch (err: any) {
-      uni.showToast({ title: err.message || '读取活动失败', icon: 'none' })
+      uni.showToast({ title: err.message || '读取行程失败', icon: 'none' })
     }
   }
 })
@@ -896,7 +899,7 @@ async function onSubmit() {
   }
 
   if (!form.title.trim()) {
-    uni.showToast({ title: '请填写活动标题', icon: 'none' })
+    uni.showToast({ title: '请填写行程标题', icon: 'none' })
     return
   }
   if (!form.meeting_point_name.trim()) {
@@ -1008,7 +1011,7 @@ async function onSubmit() {
       }, 400)
     } else {
       const res = await api.createActivity(payload)
-      uni.showToast({ title: '活动已发布', icon: 'success' })
+      uni.showToast({ title: '行程已发布', icon: 'success' })
       const shareQuery = shareAfterPublish.value ? '&justCreated=1' : ''
       setTimeout(() => {
         uni.redirectTo({

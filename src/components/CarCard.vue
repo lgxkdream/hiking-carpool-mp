@@ -86,7 +86,7 @@
     <!-- 已上车乘客明细 -->
     <view class="passenger-list">
       <view v-if="car.passengers.length === 0" class="empty-p">
-        <text>暂无同行乘客，欢迎顺路山友选座</text>
+        <text>暂无同行乘客，欢迎顺路队友选座</text>
       </view>
       <view v-for="p in car.passengers" :key="p._id" class="passenger-row">
         <view class="p-left">

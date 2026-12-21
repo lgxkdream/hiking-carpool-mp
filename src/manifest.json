@@ -20,7 +20,7 @@
         "usingComponents" : true,
         "permission" : {
             "scope.userLocation" : {
-                "desc" : "用于发活动时选择集合地点以及查看路线集合点导航"
+                "desc" : "用于选择行程集合地点、顺路上车点及查看位置导航"
             }
         },
         "requiredPrivateInfos" : [ "chooseLocation" ],

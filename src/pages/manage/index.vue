@@ -2,7 +2,7 @@
   <view v-if="detail" class="page">
     <NavBar title="行程与成员管理" :show-back="true" />
     <view class="content safe-bottom">
-      <!-- 活动控制卡 -->
+      <!-- 行程控制卡 -->
     <view class="card block">
       <text class="act-title">{{ detail.activity.title }}</text>
       <text class="act-sub">
@@ -12,7 +12,7 @@
       </text>
 
       <view class="ctrl-grid">
-        <button class="ctrl-btn" @click="goEdit">编辑活动</button>
+        <button class="ctrl-btn" @click="goEdit">编辑行程</button>
         <button class="ctrl-btn" @click="goClone">复制再发</button>
         <button
           v-if="detail.activity.status === 'OPEN'"
@@ -33,17 +33,17 @@
           class="ctrl-btn warn"
           @click="onChangeStatus('CANCELLED')"
         >
-          取消活动
+          取消行程
         </button>
         <button class="ctrl-btn danger" @click="onDeleteActivity">
-          删除活动
+          删除行程
         </button>
       </view>
     </view>
 
     <!-- 待审核列表 -->
     <view v-if="detail.pending_regs.length > 0" class="card block">
-      <text class="block-title">待审核报名（{{ detail.pending_regs.length }}）</text>
+      <text class="block-title">待审核报名（{{ formatRegGroupSummary(detail.pending_regs) }}）</text>
       <view v-for="r in detail.pending_regs" :key="r._id" class="member-row">
         <view class="member-info">
           <text class="member-name">{{ formatMemberName(r) }}</text>
@@ -62,7 +62,7 @@
 
     <!-- 已确认成员列表 -->
     <view class="card block">
-      <text class="block-title">已确认成员（{{ detail.confirmed_regs.length }}单）</text>
+      <text class="block-title">已确认成员（{{ formatRegGroupSummary(detail.confirmed_regs) }}）</text>
       <view v-if="detail.confirmed_regs.length === 0" class="empty-txt">
         <text>暂无已确认成员</text>
       </view>
@@ -81,7 +81,7 @@
 
     <!-- 候补队列 -->
     <view v-if="detail.waitlist_regs.length > 0" class="card block">
-      <text class="block-title">候补队列（{{ detail.waitlist_regs.length }}单）</text>
+      <text class="block-title">候补队列（{{ formatRegGroupSummary(detail.waitlist_regs) }}）</text>
       <view v-for="(w, idx) in detail.waitlist_regs" :key="w._id" class="member-row">
         <view class="member-info">
           <text class="member-name">{{ idx + 1 }}. {{ formatMemberName(w) }}</text>
@@ -107,7 +107,7 @@ import { onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { api } from '@/api'
 import NavBar from '@/components/NavBar.vue'
 import { ActivityDetail, ActivityStatus, Registration, TRAVEL_MODE_LABELS } from '@/types/hiking'
-import { formatMemberName } from '@/utils/format'
+import { formatMemberName, formatRegGroupSummary } from '@/utils/format'
 
 const activityId = ref('')
 const detail = ref<ActivityDetail | null>(null)
@@ -154,12 +154,12 @@ function onChangeStatus(status: ActivityStatus) {
   const titleMap: Record<ActivityStatus, string> = {
     OPEN: '确认恢复报名？',
     CLOSED: '确认提前截止报名？',
-    CANCELLED: '确认取消本场活动？',
+    CANCELLED: '确认取消本场行程？',
   }
   const contentMap: Record<ActivityStatus, string> = {
-    OPEN: '恢复后群友可继续报名和换车。',
-    CLOSED: '截止后群友无法自助报名或取消，你仍可在管理页调整。',
-    CANCELLED: '取消后活动将展示为已取消状态，请同时在微信群通知队友。',
+    OPEN: '恢复后队友可继续报名和换车。',
+    CLOSED: '截止后队友无法自助报名或取消，你仍可在管理页调整。',
+    CANCELLED: '取消后行程将展示为已取消状态，请同时在微信群通知队友。',
   }
   uni.showModal({
     title: titleMap[status],
@@ -180,7 +180,7 @@ function onChangeStatus(status: ActivityStatus) {
 function onDeleteActivity() {
   uni.showModal({
     title: '确认永久删除本场行程？',
-    content: '将彻底删除活动本身、所有报名名单、拼车车辆记录及相关上传图片，无法恢复。',
+    content: '将彻底删除行程本身、所有报名名单、拼车车辆记录及相关上传图片，无法恢复。',
     confirmText: '永久删除',
     confirmColor: '#B84238',
     success: async (res) => {
@@ -227,7 +227,7 @@ function onRemoveMember(reg: Registration) {
     title: `移出 ${reg.user_nickname}`,
     content: isDriver
       ? '该成员是拼车车主，移出后其车上乘客将自动回到待拼车池。'
-      : '移出后释放的名额将自动递补给候补山友。',
+      : '移出后释放的名额将自动递补给候补队友。',
     confirmColor: '#C9443D',
     success: async (res) => {
       if (!res.confirm) return

@@ -545,7 +545,7 @@ function requireProfile(tip: string, action: () => void): boolean {
 }
 
 function goCreate() {
-  if (!requireProfile('发起活动前请先同步微信头像与昵称，方便队友认出你。', () => {
+  if (!requireProfile('发起行程前请先同步微信头像与昵称，方便队友认出你。', () => {
     uni.navigateTo({ url: '/pages/create/index' })
   })) return
   uni.navigateTo({ url: '/pages/create/index' })
@@ -563,7 +563,7 @@ function onPickCloneActivity() {
   const doPick = () => {
     showCloneModal.value = true
   }
-  if (!requireProfile('复用活动前请先同步微信头像与昵称，方便队友认出你。', doPick)) return
+  if (!requireProfile('复用行程前请先同步微信头像与昵称，方便队友认出你。', doPick)) return
   doPick()
 }
 

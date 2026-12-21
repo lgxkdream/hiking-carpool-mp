@@ -14,7 +14,7 @@
         <view class="sheet-body-inner">
         <!-- 审核 / 候补实时提示 -->
         <view v-if="!isEdit && activity.need_approval" class="notice-bar warn">
-          <text>本活动开启了发起人审核，提交后需等待审核通过才会正式占名额或放出车位。</text>
+          <text>本行程开启了发起人审核，提交后需等待审核通过才会正式占名额或放出车位。</text>
         </view>
         <view v-else-if="!isEdit && willWaitlist" class="notice-bar warn">
           <text>
@@ -84,12 +84,12 @@
             :reference-lng="activity.meeting_lng || undefined"
             :passenger-count-by-stop="existingStopPaxCounts"
           />
-          <text class="sub-label mt-16">车辆备注 / 油费分摊说明（选填）</text>
+          <text class="sub-label mt-16">车辆备注（选填）</text>
           <input
             v-model="carNote"
             class="input"
             maxlength="100"
-            placeholder="如：SUV后备箱大，油费过路费车内AA，不抽烟"
+            placeholder="如：SUV后备箱大，油费过路费车内线下AA，不抽烟"
           />
         </view>
 
@@ -189,7 +189,7 @@
           <text v-else class="hint">
             {{
               activity.need_approval && !isEdit
-                ? '本活动需审核，审核通过后可在详情页选座或由车主捞人。'
+                ? '本行程需审核，审核通过后可在详情页选座或由车主捞人。'
                 : '提交后将进入待拼车池，车主有空位时可直接捞你上车。'
             }}
           </text>
@@ -620,7 +620,7 @@ function onCancelReg() {
     content:
       passengerCount > 0
         ? `你车上已有 ${passengerCount} 位搭车队友，取消后他们将自动回到待拼车池。`
-        : '取消后释放的名额将自动递补给候补山友。',
+        : '取消后释放的名额将自动递补给候补队友。',
     confirmText: '确认取消',
     confirmColor: '#C9443D',
     success: (res) => {

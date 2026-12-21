@@ -110,6 +110,13 @@ export function formatMemberName(reg: Pick<Registration, 'user_nickname' | 'part
   return `${reg.user_nickname}(+${extra}${note})`
 }
 
+export function formatRegGroupSummary(regs: Array<Pick<Registration, 'party_size'>>): string {
+  if (!regs || regs.length === 0) return '0人'
+  const totalPeople = regs.reduce((sum, r) => sum + Number(r.party_size || 1), 0)
+  if (totalPeople === regs.length) return `${totalPeople}人`
+  return `${regs.length}组 · 共${totalPeople}人`
+}
+
 export function buildShareTitle(detail: ActivityDetail): string {
   const { activity, cars } = detail
   const parts: string[] = [`【${formatShareTime(activity.start_time)}】${activity.title}`]
@@ -173,7 +180,7 @@ export function buildGroupRosterText(detail: ActivityDetail): string {
         stops.length > 1
           ? stops.map((s, i) => `${i + 1}.${s.name}${s.pickup_time ? `(${s.pickup_time})` : ''}`).join(' → ')
           : [car.departure_area, car.departure_time].filter(Boolean).join(' ')
-      lines.push(`🚗 车${idx + 1} - ${driverLabel}(车主) | ${dep} | ${seatLabel}`)
+      lines.push(`🚗 ${idx + 1}号车 · ${driverLabel}(车主) | ${dep} | ${seatLabel}`)
       if (car.passengers.length > 0) {
         const pText = car.passengers
           .map((p) => {

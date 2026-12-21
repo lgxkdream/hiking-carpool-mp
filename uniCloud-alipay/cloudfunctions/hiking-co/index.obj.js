@@ -559,12 +559,12 @@ async function loadActivityBundle(activityId, viewerOpenid) {
  */
 function sanitizeActivityPayload(payload = {}) {
   const title = String(payload.title || '').trim().slice(0, 30)
-  if (!title) throw new Error('请填写活动标题')
+  if (!title) throw new Error('请填写行程标题')
 
   const startTime = Number(payload.start_time)
   const deadlineTime = Number(payload.deadline_time)
   if (!Number.isFinite(startTime) || !Number.isFinite(deadlineTime)) {
-    throw new Error('请选择活动集合时间与报名截止时间')
+    throw new Error('请选择行程集合时间与报名截止时间')
   }
   if (deadlineTime > startTime) {
     throw new Error('报名截止时间不能晚于集合时间')
@@ -636,7 +636,7 @@ async function promoteWaitlistInTx(transaction, activityId, activityDoc, candida
     if (activityDoc.need_approval) {
       await transaction.collection(REG_COL).doc(regDoc._id).update({
         status: 'PENDING_APPROVAL',
-        driver_action_notice: '活动有空位释放，你的候补申请已转入「待发起人审核」',
+        driver_action_notice: '行程有空位释放，你的候补申请已转入「待发起人审核」',
         updated_at: now,
       })
       promoted.push({ id: regDoc._id, toStatus: 'PENDING_APPROVAL' })
@@ -1054,10 +1054,10 @@ module.exports = {
 
   async getActivityDetail(params = {}) {
     const activityId = String(params.activityId || '').trim()
-    if (!activityId) return fail('INVALID_PARAM', '缺少活动 ID')
+    if (!activityId) return fail('INVALID_PARAM', '缺少行程 ID')
     const viewerOpenid = verifyToken(params.token) || ''
     const detail = await loadActivityBundle(activityId, viewerOpenid)
-    if (!detail) return fail('NOT_FOUND', '活动不存在或已删除')
+    if (!detail) return fail('NOT_FOUND', '行程不存在或已删除')
     return ok(detail)
   },
 
@@ -1066,7 +1066,7 @@ module.exports = {
     if (!openid) return fail('UNAUTHORIZED', '登录状态已过期，请重试')
     const user = await getUserSnapshot(openid)
     if (!isUserProfileComplete(user)) {
-      return fail('PROFILE_INCOMPLETE', '请先同步微信头像和昵称后再发起活动')
+      return fail('PROFILE_INCOMPLETE', '请先同步微信头像和昵称后再发起行程')
     }
     let clean
     try {
@@ -1086,7 +1086,7 @@ module.exports = {
       const partySize = normalizePositiveInt(rawReg.party_size, 1)
       if (partySize > 20) return fail('INVALID_PARAM', '单次报名人数最多 20 人')
       if (clean.max_participants > 0 && partySize > clean.max_participants) {
-        return fail('INVALID_PARAM', `报名人数（${partySize}人）不能超过活动人数上限（${clean.max_participants}人）`)
+        return fail('INVALID_PARAM', `报名人数（${partySize}人）不能超过行程人数上限（${clean.max_participants}人）`)
       }
       const pickupPoint = String(rawReg.pickup_point || '').trim().slice(0, 60)
       const pickupLat = parseCoord(rawReg.pickup_lat)
@@ -1225,12 +1225,12 @@ module.exports = {
     const openid = verifyToken(params.token)
     if (!openid) return fail('UNAUTHORIZED', '登录状态已过期，请重试')
     const activityId = String(params.activityId || '').trim()
-    if (!activityId) return fail('INVALID_PARAM', '缺少活动 ID')
+    if (!activityId) return fail('INVALID_PARAM', '缺少行程 ID')
 
     const actRes = await db.collection(ACT_COL).doc(activityId).get()
     const act = actRes.data && actRes.data[0]
-    if (!act) return fail('NOT_FOUND', '活动不存在')
-    if (act.creator_openid !== openid) return fail('FORBIDDEN', '仅发起人可编辑活动')
+    if (!act) return fail('NOT_FOUND', '行程不存在')
+    if (act.creator_openid !== openid) return fail('FORBIDDEN', '仅发起人可编辑行程')
 
     let clean
     try {
@@ -1289,12 +1289,12 @@ module.exports = {
     const openid = verifyToken(params.token)
     if (!openid) return fail('UNAUTHORIZED', '登录状态已过期，请重试')
     const activityId = String(params.activityId || '').trim()
-    if (!activityId) return fail('INVALID_PARAM', '缺少活动 ID')
+    if (!activityId) return fail('INVALID_PARAM', '缺少行程 ID')
 
     const actRes = await db.collection(ACT_COL).doc(activityId).get()
     const act = actRes.data && actRes.data[0]
-    if (!act) return fail('NOT_FOUND', '活动不存在或已删除')
-    if (act.creator_openid !== openid) return fail('FORBIDDEN', '仅发起人可删除活动')
+    if (!act) return fail('NOT_FOUND', '行程不存在或已删除')
+    if (act.creator_openid !== openid) return fail('FORBIDDEN', '仅发起人可删除行程')
 
     const cloudFiles = [
       act.cover_image,
@@ -1317,12 +1317,12 @@ module.exports = {
     const activityId = String(params.activityId || '').trim()
     const status = String(params.status || '').trim()
     if (!['OPEN', 'CLOSED', 'CANCELLED'].includes(status)) {
-      return fail('INVALID_PARAM', '非法活动状态')
+      return fail('INVALID_PARAM', '非法行程状态')
     }
 
     const actRes = await db.collection(ACT_COL).doc(activityId).get()
     const act = actRes.data && actRes.data[0]
-    if (!act) return fail('NOT_FOUND', '活动不存在')
+    if (!act) return fail('NOT_FOUND', '行程不存在')
     if (act.creator_openid !== openid) return fail('FORBIDDEN', '仅发起人可操作')
 
     await db.collection(ACT_COL).doc(activityId).update({
@@ -1343,7 +1343,7 @@ module.exports = {
     const activityId = String(params.activityId || '').trim()
     const payload = params.payload || {}
 
-    if (!activityId) return fail('INVALID_PARAM', '缺少活动 ID')
+    if (!activityId) return fail('INVALID_PARAM', '缺少行程 ID')
     if (!payload.disclaimer_accepted) {
       return fail('DISCLAIMER_REQUIRED', '请先阅读并勾选户外 AA 活动免责声明')
     }
@@ -1405,7 +1405,7 @@ module.exports = {
       .limit(1)
       .get()
     if (existingRes.data && existingRes.data.length > 0) {
-      return fail('ALREADY_REGISTERED', '你已经报名过该活动，请直接修改出行信息')
+      return fail('ALREADY_REGISTERED', '你已经报名过该行程，请直接修改出行信息')
     }
 
     const now = Date.now()
@@ -1413,8 +1413,8 @@ module.exports = {
     try {
       const actSnap = await transaction.collection(ACT_COL).doc(activityId).get()
       const act = unwrapDoc(actSnap)
-      if (!act) throw new Error('活动不存在')
-      if (act.status !== 'OPEN') throw new Error('活动当前未开放报名')
+      if (!act) throw new Error('行程不存在')
+      if (act.status !== 'OPEN') throw new Error('行程当前未开放报名')
       if (Date.now() > Number(act.deadline_time)) throw new Error('已过报名截止时间')
 
       const maxParticipants = Number(act.max_participants || 0)
@@ -1427,7 +1427,7 @@ module.exports = {
       if (act.need_approval) {
         targetStatus = 'PENDING_APPROVAL'
         if (travelMode === 'RIDE' && (!pickupPoint || !isValidCoord(pickupLat, pickupLng))) {
-          throw new Error('需审核活动请先在地图上选择期望上车点')
+          throw new Error('需审核行程请先在地图上选择期望上车点')
         }
       } else if (maxParticipants > 0 && confirmedCount + partySize > maxParticipants) {
         targetStatus = 'WAITLIST'
@@ -1605,7 +1605,7 @@ module.exports = {
     try {
       const actSnap = await transaction.collection(ACT_COL).doc(preReg.activity_id).get()
       const act = unwrapDoc(actSnap)
-      if (!act) throw new Error('活动不存在')
+      if (!act) throw new Error('行程不存在')
       if (Date.now() > Number(act.deadline_time)) {
         throw new Error('已过报名截止时间，如需变动请联系发起人')
       }
@@ -1816,7 +1816,7 @@ module.exports = {
 
     const actRes = await db.collection(ACT_COL).doc(preReg.activity_id).get()
     const preAct = actRes.data && actRes.data[0]
-    if (!preAct) return fail('NOT_FOUND', '活动不存在')
+    if (!preAct) return fail('NOT_FOUND', '行程不存在')
 
     const isCreator = preAct.creator_openid === openid
     const isSelf = preReg.user_openid === openid
@@ -1924,7 +1924,7 @@ module.exports = {
     try {
       const actSnap = await transaction.collection(ACT_COL).doc(preReg.activity_id).get()
       const act = unwrapDoc(actSnap)
-      if (!act) throw new Error('活动不存在')
+      if (!act) throw new Error('行程不存在')
       if (act.creator_openid !== openid) throw new Error('仅发起人可审核')
 
       const regSnap = await transaction.collection(REG_COL).doc(registrationId).get()
@@ -2019,7 +2019,7 @@ module.exports = {
     try {
       const actSnap = await transaction.collection(ACT_COL).doc(preReg.activity_id).get()
       const act = unwrapDoc(actSnap)
-      if (!act) throw new Error('活动不存在')
+      if (!act) throw new Error('行程不存在')
       if (Date.now() > Number(act.deadline_time)) {
         throw new Error('已过报名截止时间，不能自助换车')
       }
@@ -2213,8 +2213,8 @@ module.exports = {
       ...new Set(rawIds.map((id) => String(id || '').trim()).filter(Boolean)),
     ]
     if (!carId) return fail('INVALID_PARAM', '缺少车辆 ID')
-    if (passengerRegIds.length === 0) return fail('INVALID_PARAM', '请至少选择一位待拼车山友')
-    if (passengerRegIds.length > 10) return fail('INVALID_PARAM', '单次最多选择 10 位山友')
+    if (passengerRegIds.length === 0) return fail('INVALID_PARAM', '请至少选择一位待拼车队友')
+    if (passengerRegIds.length > 10) return fail('INVALID_PARAM', '单次最多选择 10 位队友')
 
     const now = Date.now()
     const transaction = await db.startTransaction()
@@ -2233,10 +2233,10 @@ module.exports = {
           throw new Error('部分所选搭车人已不存在，请刷新后重试')
         }
         if (p.status !== 'CONFIRMED' || p.travel_mode !== 'RIDE') {
-          throw new Error(`「${p.user_nickname || '山友'}」当前不在待拼车状态`)
+          throw new Error(`「${p.user_nickname || '队友'}」当前不在待拼车状态`)
         }
         if (p.car_id) {
-          throw new Error(`晚了一步，「${p.user_nickname || '山友'}」已被其他车主接走了`)
+          throw new Error(`晚了一步，「${p.user_nickname || '队友'}」已被其他车主接走了`)
         }
         passengers.push(p)
       }

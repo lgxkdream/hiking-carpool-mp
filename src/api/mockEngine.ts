@@ -108,7 +108,7 @@ function buildSeedDB(): MockDB {
     difficulty: 'EASY',
     cover_image: '',
     track_images: [],
-    description: '休闲拍照局，路线平缓友好，欢迎新手山友同行，沿途可带保温杯和热咖啡。',
+    description: '休闲拍照局，路线平缓友好，欢迎新手队友同行，沿途可带保温杯和热咖啡。',
     extra_disclaimer: '',
     created_at: now - day,
     updated_at: now - 12 * 3600 * 1000,
@@ -450,7 +450,7 @@ function getMe(db: MockDB): UserProfile {
 
 function assembleDetail(db: MockDB, activityId: string): ActivityDetail {
   const activity = db.activities.find((a) => a._id === activityId)
-  if (!activity) throw new Error('活动不存在或已删除')
+  if (!activity) throw new Error('行程不存在或已删除')
 
   const actRegs = db.registrations.filter(
     (r) => r.activity_id === activityId && ACTIVE_STATUSES.includes(r.status),
@@ -535,7 +535,7 @@ function promoteWaitlist(db: MockDB, activity: Activity): void {
     }
     if (activity.need_approval) {
       w.status = 'PENDING_APPROVAL'
-      w.driver_action_notice = '活动有空位释放，你的候补申请已转入「待发起人审核」'
+      w.driver_action_notice = '行程有空位释放，你的候补申请已转入「待发起人审核」'
       w.updated_at = Date.now()
       continue
     }
@@ -731,7 +731,7 @@ export const mockEngine = {
     const { creator_registration: cr, ...actFields } = payload
 
     if (cr && actFields.max_participants > 0 && cr.party_size > actFields.max_participants) {
-      throw new Error(`报名人数（${cr.party_size}人）不能超过活动人数上限（${actFields.max_participants}人）`)
+      throw new Error(`报名人数（${cr.party_size}人）不能超过行程人数上限（${actFields.max_participants}人）`)
     }
 
     db.activities.unshift({
@@ -823,7 +823,7 @@ export const mockEngine = {
   async updateActivity(activityId: string, payload: ActivityPayload): Promise<ActivityDetail> {
     const db = loadDB()
     const act = db.activities.find((a) => a._id === activityId)
-    if (!act) throw new Error('活动不存在')
+    if (!act) throw new Error('行程不存在')
     const confirmedCount = db.registrations
       .filter((r) => r.activity_id === activityId && r.status === 'CONFIRMED')
       .reduce((s, r) => s + r.party_size, 0)
@@ -838,7 +838,7 @@ export const mockEngine = {
   async updateActivityStatus(activityId: string, status: ActivityStatus): Promise<ActivityDetail> {
     const db = loadDB()
     const act = db.activities.find((a) => a._id === activityId)
-    if (!act) throw new Error('活动不存在')
+    if (!act) throw new Error('行程不存在')
     act.status = status
     act.updated_at = Date.now()
     saveDB(db)
@@ -858,8 +858,8 @@ export const mockEngine = {
     const db = loadDB()
     const me = getMe(db)
     const act = db.activities.find((a) => a._id === activityId)
-    if (!act) throw new Error('活动不存在')
-    if (act.status !== 'OPEN') throw new Error('活动当前未开放报名')
+    if (!act) throw new Error('行程不存在')
+    if (act.status !== 'OPEN') throw new Error('行程当前未开放报名')
     if (Date.now() > act.deadline_time) throw new Error('已过报名截止时间')
     if (!payload.disclaimer_accepted) throw new Error('请先阅读并勾选户外 AA 活动免责声明')
 
@@ -869,7 +869,7 @@ export const mockEngine = {
         r.user_openid === me.openid &&
         ACTIVE_STATUSES.includes(r.status),
     )
-    if (dup) throw new Error('你已经报名过该活动，请直接修改出行信息')
+    if (dup) throw new Error('你已经报名过该行程，请直接修改出行信息')
 
     const confirmedCount = db.registrations
       .filter((r) => r.activity_id === activityId && r.status === 'CONFIRMED')
@@ -988,7 +988,7 @@ export const mockEngine = {
     const reg = db.registrations.find((r) => r._id === registrationId)
     if (!reg) throw new Error('报名记录不存在')
     const act = db.activities.find((a) => a._id === reg.activity_id)
-    if (!act) throw new Error('活动不存在')
+    if (!act) throw new Error('行程不存在')
     if (Date.now() > act.deadline_time) throw new Error('已过报名截止时间')
 
     const detail = assembleDetail(db, reg.activity_id)
@@ -996,7 +996,7 @@ export const mockEngine = {
     if (reg.status === 'CONFIRMED') {
       const diff = payload.party_size - oldSize
       if (diff > 0 && act.max_participants > 0 && detail.activity.confirmed_count + diff > act.max_participants) {
-        throw new Error('剩余活动名额不足以增加同伴')
+        throw new Error('剩余行程名额不足以增加同伴')
       }
     }
 
@@ -1132,7 +1132,7 @@ export const mockEngine = {
     const reg = db.registrations.find((r) => r._id === registrationId)
     if (!reg) throw new Error('报名记录不存在')
     const act = db.activities.find((a) => a._id === reg.activity_id)
-    if (!act) throw new Error('活动不存在')
+    if (!act) throw new Error('行程不存在')
 
     const driverCar = db.cars.find((c) => c.registration_id === reg._id && c.status === 'ACTIVE')
     if (driverCar) {
@@ -1160,7 +1160,7 @@ export const mockEngine = {
     const reg = db.registrations.find((r) => r._id === registrationId)
     if (!reg) throw new Error('报名记录不存在')
     const act = db.activities.find((a) => a._id === reg.activity_id)
-    if (!act) throw new Error('活动不存在')
+    if (!act) throw new Error('行程不存在')
 
     if (decision === 'reject') {
       db.registrations = db.registrations.filter((r) => r._id !== registrationId)
@@ -1290,7 +1290,7 @@ export const mockEngine = {
     if (car.is_locked) throw new Error('请先解锁车辆再捞人')
 
     const uniqueIds = [...new Set(passengerRegIds.filter(Boolean))]
-    if (uniqueIds.length === 0) throw new Error('请至少选择一位待拼车山友')
+    if (uniqueIds.length === 0) throw new Error('请至少选择一位待拼车队友')
 
     const passengers = uniqueIds.map((pid) => {
       const p = db.registrations.find((r) => r._id === pid)

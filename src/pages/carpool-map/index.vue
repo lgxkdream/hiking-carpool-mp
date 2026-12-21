@@ -77,7 +77,7 @@
           <view class="lg-dot dot-pax" />
           <text>待拼车</text>
         </view>
-        <text v-if="canDriverPick" class="legend-hint">点击待拼车山友可多选接人</text>
+        <text v-if="canDriverPick" class="legend-hint">点击待拼车队友可多选接人</text>
       </view>
 
       <!-- 选中车辆底部卡片 -->
@@ -99,7 +99,7 @@
                 <text v-if="isMyCar(focusedCar)" class="mini-tag me">我的车</text>
               </view>
               <text class="f-sub">
-                {{ focusedCar.departure_area }}{{ focusedCar.departure_time ? ` · ${focusedCar.departure_time}出发` : '' }}
+                {{ focusedCarSubtitle }}
               </text>
             </view>
           </view>
@@ -215,7 +215,7 @@
         </view>
 
         <view class="dist-row">
-          <text v-if="focusedPaxDistToDriver" class="dist-chip amber">距你出发点约 {{ focusedPaxDistToDriver }}</text>
+          <text v-if="focusedPaxDistToDriver" class="dist-chip amber">{{ focusedPaxDistLabel }}</text>
           <text v-if="focusedPaxDistToMeeting" class="dist-chip">距集合点约 {{ focusedPaxDistToMeeting }}</text>
           <text v-if="focusedPassenger.remark" class="car-note-inline">{{ focusedPassenger.remark }}</text>
         </view>
@@ -262,7 +262,7 @@
       <!-- 车主多选批量接人底栏 -->
       <view v-if="canDriverPick && selectedPassengerIds.length > 0" class="batch-bar">
         <view class="batch-info">
-          <text class="batch-count">已选 {{ selectedPassengerIds.length }} 位山友</text>
+          <text class="batch-count">已选 {{ selectedPassengerIds.length }} 位队友</text>
           <text class="batch-seats">
             共占 {{ selectedSeatsSum }}/{{ myCar?.remaining_seats || 0 }} 座
           </text>
@@ -439,7 +439,7 @@ const missingCoordTip = computed(() => {
     parts.push(`${unmappedCarCount.value} 辆车`)
   }
   if (pageMode.value !== 'pick_car' && filterTab.value !== 'cars' && unmappedPassengerCount.value > 0) {
-    parts.push(`${unmappedPassengerCount.value} 位山友`)
+    parts.push(`${unmappedPassengerCount.value} 位队友`)
   }
   if (parts.length === 0) return ''
   return `另有 ${parts.join('、')}未在地图标点`
@@ -458,6 +458,16 @@ const focusedCarIndex = computed(() => {
 const focusedCarStops = computed<CarPickupStop[]>(() => {
   if (!focusedCar.value) return []
   return getCarPickupStops(focusedCar.value)
+})
+
+const focusedCarSubtitle = computed(() => {
+  const stops = focusedCarStops.value
+  if (stops.length === 0) return ''
+  if (stops.length > 1) {
+    return `${stops.length}个上车点 · 首站 ${stops[0].name}${stops[0].pickup_time ? ` ${stops[0].pickup_time}` : ''}`
+  }
+  const s = stops[0]
+  return `${s.name}${s.pickup_time ? ` · ${s.pickup_time}出发` : ''}`
 })
 
 function getOccupiedCount(car: Car): number {
@@ -530,17 +540,25 @@ const focusedCarDistToMeeting = computed(() => {
 const focusedPaxDistToDriver = computed(() => {
   const p = focusedPassenger.value
   const mc = myCar.value
-  if (
-    !p ||
-    !mc ||
-    !isValidCoord(mc.departure_lat, mc.departure_lng) ||
-    !isValidCoord(p.pickup_lat, p.pickup_lng)
-  ) {
+  if (!p || !mc || !isValidCoord(p.pickup_lat, p.pickup_lng)) {
     return ''
   }
-  return formatDistance(
-    calcDistanceKm(mc.departure_lat!, mc.departure_lng!, p.pickup_lat!, p.pickup_lng!),
-  )
+  const validStops = getCarPickupStops(mc).filter((s) => isValidCoord(s.lat, s.lng))
+  if (validStops.length === 0) return ''
+  let best = Infinity
+  for (const s of validStops) {
+    const d = calcDistanceKm(s.lat, s.lng, p.pickup_lat!, p.pickup_lng!)
+    if (d < best) best = d
+  }
+  return Number.isFinite(best) ? formatDistance(best) : ''
+})
+
+const focusedPaxDistLabel = computed(() => {
+  if (!focusedPaxDistToDriver.value) return ''
+  const stopCount = myCar.value ? getCarPickupStops(myCar.value).length : 1
+  return stopCount > 1
+    ? `距最近上车点约 ${focusedPaxDistToDriver.value}`
+    : `距你上车点约 ${focusedPaxDistToDriver.value}`
 })
 
 const focusedPaxDistToMeeting = computed(() => {
@@ -1050,7 +1068,7 @@ async function doSelectCarDirect(car: Car, stopId?: string | null) {
   submitting.value = true
   try {
     detail.value = await api.selectCar(mr._id, car._id, stopId)
-    uni.showToast({ title: '上车成功！', icon: 'success' })
+    uni.showToast({ title: '已选好上车点', icon: 'success' })
   } catch (err: any) {
     uni.showToast({ title: err.message || '选座失败', icon: 'none' })
     await loadData(true)
@@ -1174,7 +1192,7 @@ async function onBatchPickPassengers() {
       )
       selectedPassengerIds.value = []
       clearFocus()
-      uni.showToast({ title: `已接 ${count} 位山友上车`, icon: 'success' })
+      uni.showToast({ title: `已接 ${count} 位队友上车`, icon: 'success' })
     } catch (err: any) {
       uni.showToast({ title: err.message || '批量接人失败', icon: 'none' })
       await loadData(true)

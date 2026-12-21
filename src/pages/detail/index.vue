@@ -17,7 +17,7 @@
       <!-- 顶部动态提醒条 -->
       <view v-if="noticeText" class="notice-banner">
         <text class="notice-msg">{{ noticeText }}</text>
-        <text class="notice-dismiss" @click="onDismissNotice">知道了</text>
+        <text class="notice-dismiss" @click="onDismissNotice">我知道了</text>
       </view>
 
       <!-- 标题与核心信息 -->
@@ -151,19 +151,19 @@
         </view>
       </view>
 
-      <!-- 装备与 AA 说明 -->
+      <!-- 行程与装备说明 -->
       <view v-if="activity.description" class="card section-card">
-        <text class="section-label">装备与线下 AA 说明</text>
+        <text class="section-label">行程与装备说明</text>
         <text class="desc-text">{{ activity.description }}</text>
         <text class="disclaimer-entry" @click="showDisclaimer = true">
           查看《户外 AA 活动免责声明》 ›
         </text>
       </view>
 
-      <!-- 活动微信群二维码（未报名/待审/候补锁态，已确认/发起人直接解锁长按识别） -->
+      <!-- 行程微信群二维码（未报名/待审/候补锁态，已确认/发起人直接解锁长按识别） -->
       <view v-if="activity.has_group_qrcode || activity.group_qrcode" class="card section-card qr-card">
         <view class="qr-card-head">
-          <text class="section-label no-mb">活动微信群</text>
+          <text class="section-label no-mb">行程微信群</text>
           <text v-if="activity.group_qrcode" class="qr-badge unlocked">已解锁</text>
           <text v-else class="qr-badge locked">报名确认后解锁</text>
         </view>
@@ -178,7 +178,7 @@
             />
           </view>
           <view class="qr-unlocked-meta">
-            <text class="qr-unlocked-title">长按二维码识别加入活动群</text>
+            <text class="qr-unlocked-title">长按二维码识别加入行程群</text>
             <text class="qr-unlocked-sub">点击图片可全屏放大；若群码已过期，请联系发起人更新</text>
           </view>
         </view>
@@ -230,7 +230,7 @@
               <text class="map-entry-sub">
                 {{
                   detail.my_car
-                    ? '在地图上查看待拼车山友，支持多选一键捞人'
+                    ? '在地图上查看待拼车队友，支持多选一键捞人'
                     : '查看各车出发点与顺路方向虚线，一键选车上车'
                 }}
               </text>
@@ -265,11 +265,11 @@
         <view class="card pool-card">
           <view class="pool-head">
             <text class="pool-title">待拼车池（{{ poolHeadCount }}人）</text>
-            <text class="pool-sub">车主可直接接顺路山友同行</text>
+            <text class="pool-sub">车主可直接接顺路队友同行</text>
           </view>
 
           <view v-if="detail.carpool_pool.length === 0" class="empty-pool">
-            <text>暂无等待拼车的山友</text>
+            <text>暂无等待拼车的队友</text>
           </view>
 
           <view v-for="p in detail.carpool_pool" :key="p._id" class="pool-row">
@@ -325,7 +325,7 @@
 
         <view v-if="detail.pending_regs.length > 0" class="card section-card">
           <view class="pending-head">
-            <text class="section-label no-mb">待审核（{{ detail.pending_regs.length }}单）</text>
+            <text class="section-label no-mb">待审核（{{ formatRegGroupSummary(detail.pending_regs) }}）</text>
             <text v-if="detail.is_creator" class="manage-link" @click="goManage">去审核 ›</text>
           </view>
           <view v-for="r in detail.pending_regs" :key="r._id" class="roster-row">
@@ -335,7 +335,7 @@
         </view>
 
         <view v-if="detail.waitlist_regs.length > 0" class="card section-card">
-          <text class="section-label">候补队列（{{ detail.waitlist_regs.length }}单）</text>
+          <text class="section-label">候补队列（{{ formatRegGroupSummary(detail.waitlist_regs) }}）</text>
           <view v-for="(w, idx) in detail.waitlist_regs" :key="w._id" class="roster-row">
             <text class="roster-name">{{ idx + 1 }}. {{ formatMemberName(w) }}</text>
             <text class="tag wait-tag">候补 {{ w.party_size }}人</text>
@@ -412,7 +412,7 @@
       <view class="qr-modal-backdrop" @click="showGroupQrModal = false" />
       <view class="qr-modal-card">
         <text class="qr-modal-badge">报名已确认</text>
-        <text class="qr-modal-title">扫码进入活动微信群</text>
+        <text class="qr-modal-title">扫码进入行程微信群</text>
         <text class="qr-modal-sub">长按下方二维码识别进群，方便接收出发与拼车通知</text>
         <view class="qr-modal-img-wrap" @click="previewGroupQrcode">
           <image
@@ -505,6 +505,7 @@ import {
   buildShareTitle,
   formatDeadlineCountdown,
   formatMemberName,
+  formatRegGroupSummary,
   formatShortDateTime,
   getDisplayStatus,
   isActivityFull,
@@ -563,9 +564,9 @@ function getRosterBadge(r: Registration): { text: string; tone: 'moss' | 'amber'
   if (r.travel_mode === 'DRIVE_SHARE') {
     const car = d?.cars.find((c) => c.registration_id === r._id)
     if (!car) return { text: '自驾可拼车', tone: 'neutral' }
-    if (car.is_locked) return { text: '车主 · 已锁车', tone: 'amber' }
-    if (car.remaining_seats > 0) return { text: `车主 · 余${car.remaining_seats}座`, tone: 'moss' }
-    return { text: '车主 · 已满座', tone: 'neutral' }
+    if (car.is_locked) return { text: '车主·已锁车', tone: 'amber' }
+    if (car.remaining_seats > 0) return { text: `车主·余${car.remaining_seats}座`, tone: 'moss' }
+    return { text: '车主·已满座', tone: 'neutral' }
   }
   if (r.travel_mode === 'RIDE') {
     if (r.car_id) {
@@ -603,7 +604,7 @@ const groupQrLockedTitle = computed(() => {
   const st = detail.value?.my_registration?.status
   if (st === 'PENDING_APPROVAL') return '已提交申请 · 审核通过后解锁'
   if (st === 'WAITLIST') return '候补排队中 · 转正后自动解锁'
-  return '已配置活动微信群 · 报名确认后解锁'
+  return '已配置行程微信群 · 报名确认后解锁'
 })
 
 function previewGroupQrcode() {
@@ -938,7 +939,7 @@ async function doSelectCarWithStop(carId: string, stopId?: string | null) {
   uni.showLoading({ title: '正在占座...' })
   try {
     detail.value = await api.selectCar(detail.value.my_registration._id, carId, stopId)
-    uni.showToast({ title: '已确认上车点！', icon: 'success' })
+    uni.showToast({ title: '已选好上车点', icon: 'success' })
   } catch (err: any) {
     uni.showToast({ title: err.message || '选座失败', icon: 'none' })
     await loadDetail(true)
@@ -999,7 +1000,7 @@ async function onLeaveCar() {
   if (!detail.value?.my_registration) return
   uni.showModal({
     title: '确认下车？',
-    content: '下车后你将回到待拼车池，释放的座位可供其他山友选择。',
+    content: '下车后你将回到待拼车池，释放的座位可供其他队友选择。',
     success: async (res) => {
       if (!res.confirm || !detail.value?.my_registration) return
       try {
