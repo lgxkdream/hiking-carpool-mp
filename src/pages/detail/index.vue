@@ -317,7 +317,9 @@
               <text class="roster-name">{{ formatMemberName(r) }}</text>
               <text v-if="r.remark" class="roster-remark">{{ r.remark }}</text>
             </view>
-            <text class="tag mode-tag">{{ TRAVEL_MODE_LABELS[r.travel_mode] }}</text>
+            <text class="tag roster-badge" :class="`roster-tone-${getRosterBadge(r).tone}`">
+              {{ getRosterBadge(r).text }}
+            </text>
           </view>
         </view>
 
@@ -344,7 +346,7 @@
 
     <!-- 底部固定毛玻璃操作栏（预留三键/小黑条安全区） -->
     <view class="bottom-bar">
-      <button class="sub-action" open-type="share">
+      <button class="sub-action" open-type="share" @click="onShareWithRoster">
         <text class="action-icon">↗</text>
         <text class="action-label">转发</text>
       </button>
@@ -426,6 +428,32 @@
         </button>
       </view>
     </view>
+
+    <!-- 发布活动后一键转发微信群引导弹窗 -->
+    <view v-if="showJustCreatedShareModal && detail" class="qr-modal-mask">
+      <view class="qr-modal-backdrop" @click="showJustCreatedShareModal = false" />
+      <view class="qr-modal-card">
+        <text class="qr-modal-badge">行程已发布</text>
+        <text class="qr-modal-title">转发到徒步微信群</text>
+        <view class="share-preview-box">
+          <text class="share-preview-title">{{ shareCardTitle }}</text>
+          <text class="share-preview-sub">
+            {{ formatShortDateTime(activity.start_time) }} · {{ activity.meeting_point_name }}
+          </text>
+        </view>
+        <text class="qr-modal-hint">点击转发时会自动复制接龙文案，发完卡片可直接粘贴到群里</text>
+        <button
+          class="btn-primary qr-modal-btn"
+          open-type="share"
+          @click="onShareWithRoster"
+        >
+          立即转发到群（同时复制接龙）
+        </button>
+        <text class="share-later-btn" @click="showJustCreatedShareModal = false">
+          稍后再发
+        </text>
+      </view>
+    </view>
   </view>
 
   <view v-else class="loading-page">
@@ -487,6 +515,8 @@ const presetCarId = ref<string | null>(null)
 const presetStopId = ref<string | null>(null)
 const showDisclaimer = ref(false)
 const showGroupQrModal = ref(false)
+const pendingJustCreatedShare = ref(false)
+const showJustCreatedShareModal = ref(false)
 const showProfile = ref(false)
 const profileReasonTip = ref('')
 const submitting = ref(false)
@@ -520,6 +550,49 @@ const poolHeadCount = computed(() =>
 )
 
 const noticeText = computed(() => detail.value?.my_registration?.driver_action_notice || '')
+
+const shareCardTitle = computed(() => (detail.value ? buildShareTitle(detail.value) : ''))
+
+function getRosterBadge(r: Registration): { text: string; tone: 'moss' | 'amber' | 'neutral' } {
+  const d = detail.value
+  if (r.travel_mode === 'DRIVE_SHARE') {
+    const car = d?.cars.find((c) => c.registration_id === r._id)
+    if (!car) return { text: '自驾可拼车', tone: 'neutral' }
+    if (car.is_locked) return { text: '车主 · 已锁车', tone: 'amber' }
+    if (car.remaining_seats > 0) return { text: `车主 · 余${car.remaining_seats}座`, tone: 'moss' }
+    return { text: '车主 · 已满座', tone: 'neutral' }
+  }
+  if (r.travel_mode === 'RIDE') {
+    if (r.car_id) {
+      const car = d?.cars.find((c) => c._id === r.car_id)
+      const nick = car?.driver_nickname || ''
+      const shortNick = nick.length > 6 ? `${nick.slice(0, 6)}…` : nick
+      return { text: car ? `已上[${shortNick}]的车` : '已上车', tone: 'moss' }
+    }
+    return { text: '待拼车', tone: 'amber' }
+  }
+  if (r.travel_mode === 'DRIVE_SOLO') return { text: '自驾不拼车', tone: 'neutral' }
+  return { text: '自行前往', tone: 'neutral' }
+}
+
+function onShareWithRoster() {
+  showJustCreatedShareModal.value = false
+  if (!detail.value) return
+  const text = buildGroupRosterText(detail.value)
+  uni.setClipboardData({
+    data: text,
+    success: () => {
+      uni.showToast({
+        title: '已顺带复制接龙，发完卡片可粘贴到群里',
+        icon: 'none',
+        duration: 2400,
+      })
+    },
+    fail: () => {
+      // ignore
+    },
+  })
+}
 
 const groupQrLockedTitle = computed(() => {
   const st = detail.value?.my_registration?.status
@@ -600,6 +673,10 @@ async function loadDetail(force = false) {
     currentUser.value = await api.ensureSession()
     detail.value = await api.getActivityDetail(activityId.value, { force })
     loadError.value = ''
+    if (pendingJustCreatedShare.value && detail.value) {
+      pendingJustCreatedShare.value = false
+      showJustCreatedShareModal.value = true
+    }
   } catch (err: any) {
     loadError.value = err.message || '行程加载失败'
   }
@@ -635,6 +712,9 @@ onUnmounted(() => {
 
 onLoad((options) => {
   activityId.value = options?.id ? decodeURIComponent(options.id) : ''
+  if (options?.justCreated === '1') {
+    pendingJustCreatedShare.value = true
+  }
   if (activityId.value) {
     const cached = api.getCachedActivityDetail(activityId.value)
     if (cached) detail.value = cached
@@ -1558,6 +1638,40 @@ async function onDismissNotice() {
   font-size: 28rpx;
 }
 
+.share-preview-box {
+  width: 100%;
+  margin: 22rpx 0 18rpx;
+  padding: 20rpx 22rpx;
+  border-radius: 18rpx;
+  background-color: $color-bg;
+  border: 1rpx solid $color-border;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.share-preview-title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $color-text;
+  line-height: 1.45;
+}
+
+.share-preview-sub {
+  display: block;
+  font-size: 22rpx;
+  color: $color-text-muted;
+  margin-top: 8rpx;
+}
+
+.share-later-btn {
+  display: inline-block;
+  margin-top: 22rpx;
+  font-size: 25rpx;
+  color: $color-text-muted;
+  font-weight: 600;
+}
+
 .seg-tabs {
   display: flex;
   background-color: $color-surface-soft;
@@ -1758,6 +1872,29 @@ async function onDismissNotice() {
   background-color: $color-moss-light;
   color: $color-moss;
   flex-shrink: 0;
+}
+
+.roster-badge {
+  flex-shrink: 0;
+  max-width: 260rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-tone-moss {
+  background-color: $color-moss-light;
+  color: $color-moss;
+}
+
+.roster-tone-amber {
+  background-color: $color-warning-light;
+  color: $color-warning;
+}
+
+.roster-tone-neutral {
+  background-color: $color-surface-soft;
+  color: $color-text-secondary;
 }
 
 .neutral-tag {

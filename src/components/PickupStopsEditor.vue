@@ -118,8 +118,8 @@ function onFieldInput(idx: number, field: 'name' | 'pickup_time', e: any) {
 function chooseStopLocation(idx: number) {
   const cur = props.modelValue[idx]
   uni.chooseLocation({
-    latitude: hasStopCoord(cur) ? cur.lat : props.referenceLat || undefined,
-    longitude: hasStopCoord(cur) ? cur.lng : props.referenceLng || undefined,
+    latitude: hasStopCoord(cur) ? cur.lat : undefined,
+    longitude: hasStopCoord(cur) ? cur.lng : undefined,
     success: (res) => {
       const next = cloneStops()
       next[idx] = {

@@ -347,8 +347,8 @@ onUnmounted(() => {
 
 function onChoosePickupLocation() {
   uni.chooseLocation({
-    latitude: hasPickupCoord.value ? pickupLat.value : props.activity.meeting_lat || undefined,
-    longitude: hasPickupCoord.value ? pickupLng.value : props.activity.meeting_lng || undefined,
+    latitude: hasPickupCoord.value ? pickupLat.value : undefined,
+    longitude: hasPickupCoord.value ? pickupLng.value : undefined,
     success: (res) => {
       pickupPoint.value = (res.name || res.address || '').slice(0, 50)
       pickupLat.value = res.latitude || 0

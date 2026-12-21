@@ -152,6 +152,13 @@
       @close="onCloseProfile"
       @saved="onProfileSaved"
     />
+
+    <CloneHistoryModal
+      :visible="showCloneModal"
+      :activities="createdList"
+      @close="showCloneModal = false"
+      @select="onSelectCloneActivity"
+    />
   </view>
 </template>
 
@@ -159,6 +166,7 @@
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { api } from '@/api'
+import CloneHistoryModal from '@/components/CloneHistoryModal.vue'
 import NavBar from '@/components/NavBar.vue'
 import ProfileModal from '@/components/ProfileModal.vue'
 import RouteCover from '@/components/RouteCover.vue'
@@ -171,6 +179,7 @@ const joinedList = ref<ActivitySummary[]>([])
 const createdList = ref<ActivitySummary[]>([])
 const loading = ref(false)
 const showProfile = ref(false)
+const showCloneModal = ref(false)
 const profileReasonTip = ref('')
 const user = ref<UserProfile | null>(null)
 let pendingAfterProfile: (() => void) | null = null
@@ -254,21 +263,16 @@ function goManage(id: string) {
 
 function onPickCloneActivity() {
   const doPick = () => {
-    const list = createdList.value.slice(0, 6)
-    uni.showActionSheet({
-      itemList: list.map((a) => a.title),
-      success: (res) => {
-        const target = list[res.tapIndex]
-        if (target) {
-          uni.navigateTo({
-            url: `/pages/create/index?mode=clone&id=${encodeURIComponent(target._id)}`,
-          })
-        }
-      },
-    })
+    showCloneModal.value = true
   }
   if (!requireProfile('复用活动前请先同步微信头像与昵称，方便队友认出你。', doPick)) return
   doPick()
+}
+
+function onSelectCloneActivity(activityId: string) {
+  uni.navigateTo({
+    url: `/pages/create/index?mode=clone&id=${encodeURIComponent(activityId)}`,
+  })
 }
 
 function onCloseProfile() {

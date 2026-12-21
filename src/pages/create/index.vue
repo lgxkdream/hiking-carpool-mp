@@ -2,6 +2,14 @@
   <view class="page">
     <NavBar :title="mode === 'edit' ? '编辑行程' : mode === 'clone' ? '复用历史行程' : '发起同行行程'" :show-back="true" />
     <view class="form-wrap">
+      <!-- 复用模板提示条 -->
+      <view v-if="mode === 'clone' && clonedFromTitle" class="clone-banner">
+        <text class="clone-banner-ico">↺</text>
+        <text class="clone-banner-txt">
+          已复用路线模板「{{ clonedFromTitle }}」，请核对活动标题并重选出发日期与群码
+        </text>
+      </view>
+
       <!-- 01 基本信息 -->
       <view class="card block">
         <view class="block-head">
@@ -303,14 +311,28 @@
       </view>
     </view>
 
-    <!-- 04 发起人报名与出行（发布时自动报名） -->
+    <!-- 04 发起人报名与出行（发布时可选是否同时报名） -->
     <view v-if="mode !== 'edit'" class="card block">
-      <view class="block-head">
-        <text class="block-num">04</text>
-        <text class="block-title">我的报名与出行</text>
+      <view class="block-head between">
+        <view class="block-head-left">
+          <text class="block-num">04</text>
+          <text class="block-title">我的报名与出行</text>
+        </view>
+        <switch
+          :checked="creatorJoinSelf"
+          color="#141A17"
+          @change="onCreatorJoinChange"
+        />
       </view>
-      <text class="hint no-mt mb-20">发布后自动为你报名并计入人数，后续可在详情页随时修改。</text>
+      <text class="hint no-mt" :class="creatorJoinSelf ? 'mb-20' : 'no-mb'">
+        {{
+          creatorJoinSelf
+            ? '发布后自动为你报名并计入人数，后续可在详情页随时修改。'
+            : '本次仅发布活动，暂不为自己报名（后续可在详情页随时报名）。'
+        }}
+      </text>
 
+      <template v-if="creatorJoinSelf">
       <view class="field">
         <view class="switch-row">
           <text class="label no-mb">我的报名人数（本人 + 同伴）</text>
@@ -436,6 +458,22 @@
         <text>发布即默认同意</text>
         <text class="disclaimer-link" @click="showDisclaimer = true">《户外 AA 活动免责声明》</text>
       </view>
+      </template>
+    </view>
+
+    <!-- 发布后直接转发到群开关 -->
+    <view v-if="mode !== 'edit'" class="card block compact-block">
+      <view class="switch-row">
+        <view class="switch-meta">
+          <text class="label no-mb">发布后直接转发到微信群</text>
+          <text class="hint">开启后发布成功将弹出转发卡片，一键发群并自动复制接龙</text>
+        </view>
+        <switch
+          :checked="shareAfterPublish"
+          color="#141A17"
+          @change="onShareAfterPublishChange"
+        />
+      </view>
     </view>
 
     </view>
@@ -447,7 +485,7 @@
         :disabled="submitting"
         @click="onSubmit"
       >
-        {{ mode === 'edit' ? '保存行程修改' : '发布并自动报名' }}
+        {{ mode === 'edit' ? '保存行程修改' : creatorJoinSelf ? '发布并自动报名' : '发布同行行程' }}
       </button>
     </view>
 
@@ -562,8 +600,8 @@ function onProfileSaved(updated: UserProfile) {
 
 function onChoosePickupLocation() {
   uni.chooseLocation({
-    latitude: hasPickupCoord.value ? creatorReg.pickup_lat : form.meeting_lat || undefined,
-    longitude: hasPickupCoord.value ? creatorReg.pickup_lng : form.meeting_lng || undefined,
+    latitude: hasPickupCoord.value ? creatorReg.pickup_lat : undefined,
+    longitude: hasPickupCoord.value ? creatorReg.pickup_lng : undefined,
     success: (res) => {
       creatorReg.pickup_point = (res.name || res.address || '').slice(0, 50)
       creatorReg.pickup_lat = res.latitude || 0
@@ -579,8 +617,19 @@ function onChoosePickupLocation() {
 
 const mode = ref<'create' | 'edit' | 'clone'>('create')
 const targetId = ref('')
+const clonedFromTitle = ref('')
+const creatorJoinSelf = ref(true)
+const shareAfterPublish = ref(true)
 const submitting = ref(false)
 const unlimited = ref(false)
+
+function onCreatorJoinChange(e: any) {
+  creatorJoinSelf.value = Boolean(e?.detail?.value)
+}
+
+function onShareAfterPublishChange(e: any) {
+  shareAfterPublish.value = Boolean(e?.detail?.value)
+}
 
 const defaultStart = new Date(Date.now() + 2 * 24 * 3600 * 1000)
 defaultStart.setHours(7, 30, 0, 0)
@@ -637,7 +686,15 @@ onLoad(async (options) => {
     try {
       const detail = await api.getActivityDetail(id)
       const a = detail.activity
-      form.title = incomingMode === 'clone' ? `${a.title}` : a.title
+      if (incomingMode === 'clone') {
+        clonedFromTitle.value = a.title
+        form.title = a.title
+        form.group_qrcode = ''
+      } else {
+        clonedFromTitle.value = ''
+        form.title = a.title
+        form.group_qrcode = a.group_qrcode || ''
+      }
       form.meeting_point_name = a.meeting_point_name
       form.meeting_address = a.meeting_address
       form.meeting_lat = a.meeting_lat
@@ -647,7 +704,6 @@ onLoad(async (options) => {
       form.track_ref = a.track_ref
       form.difficulty = a.difficulty
       form.cover_image = a.cover_image || ''
-      form.group_qrcode = incomingMode === 'edit' ? a.group_qrcode || '' : ''
       form.track_images = [...(a.track_images || [])]
       form.description = a.description
       form.extra_disclaimer = a.extra_disclaimer
@@ -862,7 +918,7 @@ async function onSubmit() {
   }
 
   let creatorRegPayload: CreatorRegistrationPayload | undefined
-  if (mode.value !== 'edit') {
+  if (mode.value !== 'edit' && creatorJoinSelf.value) {
     if (maxCap > 0 && creatorReg.party_size > maxCap) {
       uni.showToast({
         title: `我的报名人数（${creatorReg.party_size}人）不能超过人数上限`,
@@ -953,9 +1009,10 @@ async function onSubmit() {
     } else {
       const res = await api.createActivity(payload)
       uni.showToast({ title: '活动已发布', icon: 'success' })
+      const shareQuery = shareAfterPublish.value ? '&justCreated=1' : ''
       setTimeout(() => {
         uni.redirectTo({
-          url: `/pages/detail/index?id=${encodeURIComponent(res._id)}`,
+          url: `/pages/detail/index?id=${encodeURIComponent(res._id)}${shareQuery}`,
         })
       }, 400)
     }
@@ -988,6 +1045,48 @@ async function onSubmit() {
   align-items: center;
   gap: 12rpx;
   margin-bottom: 24rpx;
+}
+
+.block-head.between {
+  justify-content: space-between;
+}
+
+.block-head-left {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.clone-banner {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 22rpx;
+  margin-bottom: 20rpx;
+  border-radius: 18rpx;
+  background-color: $color-accent-light;
+  border: 1rpx solid #efd2b0;
+}
+
+.clone-banner-ico {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: $color-accent;
+  flex-shrink: 0;
+}
+
+.clone-banner-txt {
+  flex: 1;
+  min-width: 0;
+  font-size: 23rpx;
+  color: #9e5a16;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.compact-block {
+  padding-top: 26rpx;
+  padding-bottom: 26rpx;
 }
 
 .block-num {
