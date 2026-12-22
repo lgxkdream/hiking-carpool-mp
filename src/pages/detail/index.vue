@@ -1127,7 +1127,7 @@ async function onDismissNotice() {
   align-items: center;
   gap: 8rpx;
   background-color: $color-primary;
-  color: #f4d19f;
+  color: #fff9f0;
   font-size: 23rpx;
   font-weight: 700;
   height: 58rpx;
@@ -1136,7 +1136,7 @@ async function onDismissNotice() {
   border-radius: 999rpx;
   margin-top: 4rpx;
   flex-shrink: 0;
-  box-shadow: 0 6rpx 16rpx rgba(20, 26, 23, 0.14);
+  box-shadow: 0 6rpx 16rpx rgba(90, 57, 33, 0.18);
 }
 
 .pending-dot {
@@ -1348,7 +1348,7 @@ async function onDismissNotice() {
 
 .track-badge {
   background-color: $color-primary;
-  color: #f4d19f;
+  color: #fff9f0;
   font-size: 21rpx;
   font-weight: 700;
   padding: 5rpx 14rpx;

@@ -285,7 +285,7 @@
         </view>
         <switch
           :checked="form.need_approval"
-          color="#141A17"
+          color="#5A3921"
           @change="onApprovalChange"
         />
       </view>
@@ -320,7 +320,7 @@
         </view>
         <switch
           :checked="creatorJoinSelf"
-          color="#141A17"
+          color="#5A3921"
           @change="onCreatorJoinChange"
         />
       </view>
@@ -473,7 +473,7 @@
         </view>
         <switch
           :checked="shareAfterPublish"
-          color="#141A17"
+          color="#5A3921"
           @change="onShareAfterPublishChange"
         />
       </view>
@@ -1583,7 +1583,7 @@ async function onSubmit() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: #f4d19f;
+  color: #fff9f0;
 }
 
 .auto-icon {
@@ -1730,7 +1730,7 @@ async function onSubmit() {
 }
 
 .mode-check-txt {
-  color: #f4d19f;
+  color: #fff9f0;
   font-size: 20rpx;
   font-weight: 700;
 }

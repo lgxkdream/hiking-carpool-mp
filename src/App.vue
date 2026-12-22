@@ -53,7 +53,7 @@ button::after {
   text-align: center;
   padding: 0 36rpx;
   letter-spacing: 0.5rpx;
-  box-shadow: 0 10rpx 26rpx rgba(20, 26, 23, 0.16);
+  box-shadow: 0 10rpx 26rpx rgba(90, 57, 33, 0.22);
 }
 
 .btn-primary:active {

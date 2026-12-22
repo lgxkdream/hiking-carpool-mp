@@ -426,7 +426,7 @@ function onPickDate(dateStr: string, disabled = false) {
 
 .day-cell.is-selected .day-tag {
   font-size: 18rpx;
-  color: #f4d19f;
+  color: #fff9f0;
   font-weight: 600;
 }
 

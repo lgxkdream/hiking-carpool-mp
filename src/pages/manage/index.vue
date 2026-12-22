@@ -164,7 +164,7 @@ function onChangeStatus(status: ActivityStatus) {
   uni.showModal({
     title: titleMap[status],
     content: contentMap[status],
-    confirmColor: status === 'CANCELLED' ? '#B84238' : '#141A17',
+    confirmColor: status === 'CANCELLED' ? '#B84238' : '#5A3921',
     success: async (res) => {
       if (!res.confirm) return
       try {

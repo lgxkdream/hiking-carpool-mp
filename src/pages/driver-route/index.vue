@@ -17,7 +17,20 @@
           :show-compass="true"
           :enable-zoom="true"
           :enable-scroll="true"
-        />
+        >
+          <cover-view slot="callout">
+            <cover-view
+              v-for="item in calloutItems"
+              :key="item.id"
+              :marker-id="item.id"
+              class="map-callout"
+              :class="`cv-${item.variant}`"
+            >
+              <cover-view class="cv-left" :class="`cvl-${item.variant}`">{{ item.leftText }}</cover-view>
+              <cover-view class="cv-right" :class="`cvr-${item.variant}`">{{ item.rightText }}</cover-view>
+            </cover-view>
+          </cover-view>
+        </map>
         <view class="fab-fit" @click="fitAllPoints">
           <text class="fab-icon">⌖</text>
           <text class="fab-txt">全景</text>
@@ -197,65 +210,112 @@ const centerLng = computed(() => {
   return detail.value?.activity.meeting_lng || 116.1912
 })
 
-const markers = computed<any[]>(() => {
-  const list: any[] = []
+type RouteCalloutVariant = 'next' | 'wait' | 'done' | 'meeting'
+
+interface RouteCalloutItem {
+  id: number
+  leftText: string
+  rightText: string
+  variant: RouteCalloutVariant
+}
+
+interface RouteMarkerEntry {
+  marker: Record<string, any>
+  callout: RouteCalloutItem
+}
+
+const CIRCLED_NUMS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩']
+
+function toCircledNum(idx: number): string {
+  return CIRCLED_NUMS[idx] || String(idx + 1)
+}
+
+function truncateText(text: string | undefined | null, maxLen: number): string {
+  const s = (text || '').trim()
+  if (!s) return ''
+  return s.length > maxLen ? s.slice(0, maxLen) + '…' : s
+}
+
+const markerEntries = computed<RouteMarkerEntry[]>(() => {
+  const list: RouteMarkerEntry[] = []
   let nextId = 1
 
   occupiedStops.value.forEach((item, idx) => {
     if (!isValidCoord(item.stop.lat, item.stop.lng)) return
     const isNext = nextUncheckedIndex.value === idx
     const done = isStopChecked(item.stop.stop_id)
+    const id = nextId++
+    const shortStop = truncateText(item.stop.name, 5) || `站${idx + 1}`
+    const circled = toCircledNum(idx)
+    const variant: RouteCalloutVariant = isNext ? 'next' : done ? 'done' : 'wait'
+    const leftText = isNext
+      ? `下一站${circled} ${shortStop}`
+      : done
+        ? `✓ 站${circled} ${shortStop}`
+        : `站${circled} ${shortStop}`
+    const rightText = done ? '已接到' : `接${item.totalPeople}人`
+
     list.push({
-      id: nextId++,
-      latitude: item.stop.lat,
-      longitude: item.stop.lng,
-      iconPath: isNext
-        ? '/static/map/pin_selected.png'
-        : done
-          ? '/static/map/pin_car_muted.png'
-          : '/static/map/pin_car.png',
-      width: isNext ? 38 : 32,
-      height: isNext ? 38 : 32,
-      anchor: { x: 0.5, y: 0.5 },
-      zIndex: isNext ? 20 : 10,
+      marker: {
+        id,
+        latitude: item.stop.lat,
+        longitude: item.stop.lng,
+        iconPath: isNext
+          ? '/static/map/pin_car_selected.png'
+          : done
+            ? '/static/map/pin_route_done.png'
+            : '/static/map/pin_car.png',
+        width: isNext ? 36 : done ? 30 : 32,
+        height: isNext ? 45 : done ? 37 : 40,
+        anchor: { x: 0.5, y: 1 },
+        zIndex: isNext ? 22 : done ? 8 : 12,
+        customCallout: {
+          anchorY: -4,
+          anchorX: 0,
+          display: 'ALWAYS',
+        },
+      },
       callout: {
-        content: `${done ? '✓' : idx + 1}. ${item.stop.name.slice(0, 8)} (${item.totalPeople}人)`,
-        color: isNext ? '#141A17' : '#FFFFFF',
-        fontSize: 11,
-        borderRadius: 12,
-        bgColor: isNext ? '#F2A94B' : done ? '#6E7A75' : '#1C5C47',
-        padding: 5,
-        display: 'ALWAYS',
-        textAlign: 'center',
+        id,
+        leftText,
+        rightText,
+        variant,
       },
     })
   })
 
   const act = detail.value?.activity
   if (act && isValidCoord(act.meeting_lat, act.meeting_lng)) {
+    const id = nextId++
     list.push({
-      id: nextId++,
-      latitude: act.meeting_lat,
-      longitude: act.meeting_lng,
-      iconPath: '/static/map/pin_meeting.png',
-      width: 34,
-      height: 34,
-      anchor: { x: 0.5, y: 0.5 },
-      zIndex: 18,
+      marker: {
+        id,
+        latitude: act.meeting_lat,
+        longitude: act.meeting_lng,
+        iconPath: '/static/map/pin_meeting.png',
+        width: 34,
+        height: 42,
+        anchor: { x: 0.5, y: 1 },
+        zIndex: 18,
+        customCallout: {
+          anchorY: -4,
+          anchorX: 0,
+          display: 'ALWAYS',
+        },
+      },
       callout: {
-        content: `终 · ${act.meeting_point_name.slice(0, 8)}`,
-        color: '#FFFFFF',
-        fontSize: 11,
-        borderRadius: 12,
-        bgColor: '#141A17',
-        padding: 5,
-        display: 'ALWAYS',
-        textAlign: 'center',
+        id,
+        leftText: '🏁 集合点',
+        rightText: truncateText(act.meeting_point_name, 7) || '徒步集合点',
+        variant: 'meeting',
       },
     })
   }
   return list
 })
+
+const markers = computed<any[]>(() => markerEntries.value.map((e) => e.marker))
+const calloutItems = computed<RouteCalloutItem[]>(() => markerEntries.value.map((e) => e.callout))
 
 const polylines = computed<any[]>(() => {
   const pts: Array<{ latitude: number; longitude: number }> = []
@@ -272,7 +332,7 @@ const polylines = computed<any[]>(() => {
   return [
     {
       points: pts,
-      color: '#1C5C47DD',
+      color: '#1E6B52DD',
       width: 5,
       dottedLine: false,
       arrowLine: true,
@@ -419,6 +479,85 @@ onShow(() => {
   height: 100%;
 }
 
+.map-callout {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  background-color: #ffffff;
+}
+
+.cv-next {
+  border: 2px solid #f2a94b;
+  border-radius: 17px;
+  background-color: #fffbf2;
+}
+
+.cv-wait {
+  border-color: rgba(30, 107, 82, 0.3);
+}
+
+.cv-done {
+  border-color: rgba(122, 134, 129, 0.32);
+}
+
+.cv-meeting {
+  border-color: rgba(179, 71, 56, 0.35);
+}
+
+.cv-left {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.cv-right {
+  padding: 4px 8px 4px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  background-color: #ffffff;
+  white-space: nowrap;
+}
+
+.cvl-next {
+  background-color: #5a3921;
+}
+
+.cvr-next {
+  background-color: #fffbf2;
+  color: #5a3921;
+}
+
+.cvl-wait {
+  background-color: #1e6b52;
+}
+
+.cvr-wait {
+  color: #17523e;
+}
+
+.cvl-done {
+  background-color: #7a8681;
+}
+
+.cvr-done {
+  color: #7a8681;
+}
+
+.cvl-meeting {
+  background-color: #b34738;
+}
+
+.cvr-meeting {
+  color: #8c2f22;
+}
+
 .fab-fit {
   position: absolute;
   right: 24rpx;
@@ -529,7 +668,7 @@ onShow(() => {
   height: 52rpx;
   border-radius: 16rpx;
   background-color: $color-primary;
-  color: #f4d19f;
+  color: #fff9f0;
   font-size: 24rpx;
   font-weight: 800;
   display: flex;
@@ -544,7 +683,7 @@ onShow(() => {
 }
 
 .step-badge.dest {
-  background-color: #141a17;
+  background-color: #b34738;
   color: #ffffff;
 }
 

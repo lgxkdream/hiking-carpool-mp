@@ -239,7 +239,7 @@ function removeStop(idx: number) {
   padding: 0 8rpx;
   border-radius: 10rpx;
   background-color: $color-primary;
-  color: #f4d19f;
+  color: #fff9f0;
   font-size: 20rpx;
   font-weight: 800;
   display: flex;

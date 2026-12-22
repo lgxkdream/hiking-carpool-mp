@@ -369,6 +369,7 @@ function openMapCarPicker() {
     `partySize=${partySize.value}`,
     `pickupLat=${hasPickupCoord.value ? pickupLat.value : 0}`,
     `pickupLng=${hasPickupCoord.value ? pickupLng.value : 0}`,
+    `pickupPoint=${encodeURIComponent(pickupPoint.value.trim())}`,
     `selectedCarId=${encodeURIComponent(selectedCarId.value || '')}`,
   ].join('&')
   uni.navigateTo({ url: `/pages/carpool-map/index?${qs}` })

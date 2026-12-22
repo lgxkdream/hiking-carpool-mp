@@ -283,10 +283,14 @@ function onSelect(activityId: string) {
   position: relative;
   z-index: 1;
   width: 100%;
+  height: 64vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   background-color: #ffffff;
   border-radius: 36rpx 36rpx 0 0;
-  padding: 18rpx 30rpx calc(44rpx + constant(safe-area-inset-bottom));
-  padding: 18rpx 30rpx calc(44rpx + env(safe-area-inset-bottom));
+  padding: 18rpx 30rpx calc(32rpx + constant(safe-area-inset-bottom));
+  padding: 18rpx 30rpx calc(32rpx + env(safe-area-inset-bottom));
   box-shadow: 0 -12rpx 40rpx rgba(12, 34, 26, 0.14);
 }
 
@@ -296,6 +300,7 @@ function onSelect(activityId: string) {
   border-radius: 999rpx;
   background-color: #dce4e0;
   margin: 0 auto 20rpx;
+  flex-shrink: 0;
 }
 
 .sheet-head {
@@ -303,6 +308,7 @@ function onSelect(activityId: string) {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8rpx;
+  flex-shrink: 0;
 }
 
 .sheet-title {
@@ -386,6 +392,7 @@ function onSelect(activityId: string) {
 
 .modal-search-row {
   margin-bottom: 18rpx;
+  flex-shrink: 0;
 }
 
 .modal-search-wrap {
@@ -431,14 +438,18 @@ function onSelect(activityId: string) {
   color: $color-text-secondary;
   line-height: 1.5;
   margin-bottom: 20rpx;
+  flex-shrink: 0;
 }
 
 .history-scroll {
-  max-height: 62vh;
+  width: 100%;
+  flex: 1;
+  height: 0;
+  min-height: 0;
 }
 
 .empty-box {
-  padding: 64rpx 24rpx;
+  padding: 96rpx 24rpx;
   text-align: center;
   font-size: 25rpx;
   color: $color-text-muted;
@@ -452,6 +463,7 @@ function onSelect(activityId: string) {
   padding: 0 8rpx;
   margin-top: -8rpx;
   margin-bottom: 14rpx;
+  flex-shrink: 0;
 }
 
 .modal-scope-hint {

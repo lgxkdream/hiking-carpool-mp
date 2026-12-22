@@ -673,7 +673,7 @@ function onProfileSaved(updated: UserProfile) {
 
 .pill-placeholder {
   background-color: $color-primary;
-  color: #f4d19f;
+  color: #fff9f0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1140,7 +1140,7 @@ function onProfileSaved(updated: UserProfile) {
 
 .manage-pill {
   background-color: $color-primary;
-  color: #f4d19f;
+  color: #fff9f0;
   font-size: 21rpx;
   font-weight: 700;
   padding: 6rpx 20rpx;

@@ -18,7 +18,20 @@
         @markertap="onMarkerTap"
         @callouttap="onMarkerTap"
         @tap="onMapTap"
-      />
+      >
+        <cover-view slot="callout">
+          <cover-view
+            v-for="item in calloutItems"
+            :key="item.id"
+            :marker-id="item.id"
+            class="map-callout"
+            :class="`cv-${item.variant}`"
+          >
+            <cover-view class="cv-left" :class="`cvl-${item.variant}`">{{ item.leftText }}</cover-view>
+            <cover-view class="cv-right" :class="`cvr-${item.variant}`">{{ item.rightText }}</cover-view>
+          </cover-view>
+        </cover-view>
+      </map>
 
       <!-- 顶部悬浮筛选条 -->
       <view class="top-overlay">
@@ -66,18 +79,26 @@
       <!-- 底部图例（无弹出卡片时展示） -->
       <view v-if="!hasBottomPanel" class="legend-strip">
         <view class="legend-item">
-          <view class="lg-dot dot-meeting" />
+          <image class="lg-pin" src="/static/map/pin_meeting.png" mode="aspectFit" />
           <text>集合点</text>
         </view>
+        <view v-if="myCar" class="legend-item">
+          <image class="lg-pin" src="/static/map/pin_my_car.png" mode="aspectFit" />
+          <text>我的车</text>
+        </view>
         <view class="legend-item">
-          <view class="lg-dot dot-car" />
+          <image class="lg-pin" src="/static/map/pin_car.png" mode="aspectFit" />
           <text>可拼车</text>
         </view>
-        <view class="legend-item">
-          <view class="lg-dot dot-pax" />
+        <view v-if="pageMode !== 'pick_car'" class="legend-item">
+          <image class="lg-pin" src="/static/map/pin_passenger.png" mode="aspectFit" />
           <text>待拼车</text>
         </view>
-        <text v-if="canDriverPick" class="legend-hint">点击待拼车队友可多选接人</text>
+        <view v-if="hasMyPickupCoord && !myCar" class="legend-item">
+          <image class="lg-pin" src="/static/map/pin_me.png" mode="aspectFit" />
+          <text>我的位置</text>
+        </view>
+        <text v-if="canDriverPick" class="legend-hint">点队友可多选</text>
       </view>
 
       <!-- 选中车辆底部卡片 -->
@@ -332,6 +353,54 @@ interface MarkerMeta {
   stopId?: string
 }
 
+type CalloutVariant =
+  | 'meeting'
+  | 'me'
+  | 'car'
+  | 'car-muted'
+  | 'car-focused'
+  | 'my-car'
+  | 'my-car-muted'
+  | 'my-car-focused'
+  | 'pax'
+  | 'pax-focused'
+  | 'pax-picked'
+
+interface CalloutItem {
+  id: number
+  leftText: string
+  rightText: string
+  variant: CalloutVariant
+}
+
+interface MarkerEntry {
+  id: number
+  meta: MarkerMeta
+  marker: Record<string, any>
+  callout: CalloutItem
+}
+
+const CIRCLED_NUMS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩']
+
+function toCircledNum(idx: number): string {
+  return CIRCLED_NUMS[idx] || String(idx + 1)
+}
+
+function truncateText(text: string | undefined | null, maxLen: number): string {
+  const s = (text || '').trim()
+  if (!s) return ''
+  return s.length > maxLen ? s.slice(0, maxLen) + '…' : s
+}
+
+function safeDecodeParam(val: string | undefined): string {
+  if (!val) return ''
+  try {
+    return decodeURIComponent(val)
+  } catch {
+    return val
+  }
+}
+
 const instance = getCurrentInstance()
 
 const activityId = ref('')
@@ -339,6 +408,7 @@ const pageMode = ref<'browse' | 'pick_car'>('browse')
 const partySizeParam = ref(1)
 const pickupLatParam = ref(0)
 const pickupLngParam = ref(0)
+const pickupPointParam = ref('')
 const initialCarIdParam = ref('')
 
 const detail = ref<ActivityDetail | null>(null)
@@ -371,7 +441,6 @@ const centerLat = ref(39.9923)
 const centerLng = ref(116.1912)
 const mapScale = ref(11)
 
-const markerMetaMap = new Map<number, MarkerMeta>()
 let mapCtx: UniApp.MapContext | null = null
 
 const myCar = computed(() => detail.value?.my_car || null)
@@ -413,6 +482,13 @@ const myPickupLng = computed(() =>
     ? pickupLngParam.value
     : detail.value?.my_registration?.pickup_lng || 0,
 )
+
+const myPickupShortName = computed(() => {
+  const raw =
+    pickupPointParam.value.trim() ||
+    (detail.value?.my_registration?.pickup_point || '').trim()
+  return truncateText(raw, 5) || '上车点'
+})
 
 const mappedCars = computed(() =>
   (detail.value?.cars || []).filter((c) => isValidCoord(c.departure_lat, c.departure_lng)),
@@ -580,65 +656,72 @@ function isPassengerSelected(id: string): boolean {
   return selectedPassengerIds.value.includes(id)
 }
 
-const markers = computed<any[]>(() => {
+const markerEntries = computed<MarkerEntry[]>(() => {
   const d = detail.value
   if (!d) return []
-  markerMetaMap.clear()
-  const list: any[] = []
+  const list: MarkerEntry[] = []
   let nextId = 1
 
   const act = d.activity
   if (isValidCoord(act.meeting_lat, act.meeting_lng)) {
     const mid = nextId++
-    markerMetaMap.set(mid, { type: 'meeting' })
-    const shortName =
-      act.meeting_point_name.length > 10
-        ? act.meeting_point_name.slice(0, 10) + '…'
-        : act.meeting_point_name
+    const shortName = truncateText(act.meeting_point_name, 7) || '徒步集合点'
     list.push({
       id: mid,
-      latitude: act.meeting_lat,
-      longitude: act.meeting_lng,
-      iconPath: '/static/map/pin_meeting.png',
-      width: 34,
-      height: 34,
-      anchor: { x: 0.5, y: 0.5 },
-      zIndex: 12,
+      meta: { type: 'meeting' },
+      marker: {
+        id: mid,
+        latitude: act.meeting_lat,
+        longitude: act.meeting_lng,
+        iconPath: '/static/map/pin_meeting.png',
+        width: 34,
+        height: 42,
+        anchor: { x: 0.5, y: 1 },
+        zIndex: 14,
+        customCallout: {
+          anchorY: -4,
+          anchorX: 0,
+          display: 'ALWAYS',
+        },
+      },
       callout: {
-        content: `🏁 ${shortName}`,
-        color: '#FFFFFF',
-        fontSize: 12,
-        borderRadius: 14,
-        bgColor: '#141A17',
-        padding: 6,
-        display: 'ALWAYS',
-        textAlign: 'center',
+        id: mid,
+        leftText: '🏁 集合点',
+        rightText: shortName,
+        variant: 'meeting',
       },
     })
   }
 
-  // 在 pick_car 或搭车模式标出用户自己的上车点
-  if (hasMyPickupCoord.value && (pageMode.value === 'pick_car' || filterTab.value !== 'passengers')) {
+  // 在 pick_car 或搭车模式标出用户自己的位置（自驾车主用“我的车”标点，不重复展示）
+  if (
+    hasMyPickupCoord.value &&
+    (pageMode.value === 'pick_car' || (!myCar.value && filterTab.value !== 'passengers'))
+  ) {
     const id = nextId++
-    markerMetaMap.set(id, { type: 'me' })
     list.push({
       id,
-      latitude: myPickupLat.value,
-      longitude: myPickupLng.value,
-      iconPath: '/static/map/pin_me.png',
-      width: 30,
-      height: 30,
-      anchor: { x: 0.5, y: 0.5 },
-      zIndex: 11,
+      meta: { type: 'me' },
+      marker: {
+        id,
+        latitude: myPickupLat.value,
+        longitude: myPickupLng.value,
+        iconPath: '/static/map/pin_me.png',
+        width: 30,
+        height: 37,
+        anchor: { x: 0.5, y: 1 },
+        zIndex: 13,
+        customCallout: {
+          anchorY: -4,
+          anchorX: 0,
+          display: 'ALWAYS',
+        },
+      },
       callout: {
-        content: '📍 我的上车点',
-        color: '#FFFFFF',
-        fontSize: 11,
-        borderRadius: 12,
-        bgColor: '#2563EB',
-        padding: 5,
-        display: 'ALWAYS',
-        textAlign: 'center',
+        id,
+        leftText: '📍 我的位置',
+        rightText: myPickupShortName.value,
+        variant: 'me',
       },
     })
   }
@@ -664,68 +747,96 @@ const markers = computed<any[]>(() => {
     carStops.forEach((stop, sIdx) => {
       if (!isValidCoord(stop.lat, stop.lng)) return
       const id = nextId++
-      markerMetaMap.set(id, { type: 'car', id: car._id, stopId: stop.stop_id })
       const stopFocused = isFocused && (!focusedStopId.value || focusedStopId.value === stop.stop_id)
       const iconPath = stopFocused
-        ? '/static/map/pin_selected.png'
-        : unavailable && !mine
-          ? '/static/map/pin_car_muted.png'
-          : '/static/map/pin_car.png'
-      const label =
-        carStops.length > 1
-          ? `${idx + 1}号车·站${sIdx + 1}${mine ? '(我)' : ''} ${seatTxt}`
-          : `${idx + 1}号车${mine ? '(我)' : ''} · ${seatTxt}`
+        ? '/static/map/pin_car_selected.png'
+        : mine
+          ? '/static/map/pin_my_car.png'
+          : unavailable
+            ? '/static/map/pin_car_muted.png'
+            : '/static/map/pin_car.png'
+
+      const stopSuffix = carStops.length > 1 ? `·站${toCircledNum(sIdx)}` : ''
+      const leftText = mine ? `我的车${stopSuffix}` : `${idx + 1}号车${stopSuffix}`
+
+      let variant: CalloutVariant
+      if (stopFocused) {
+        variant = mine ? 'my-car-focused' : 'car-focused'
+      } else if (mine) {
+        variant = unavailable ? 'my-car-muted' : 'my-car'
+      } else {
+        variant = unavailable ? 'car-muted' : 'car'
+      }
+
+      const width = stopFocused ? 36 : mine ? 33 : unavailable ? 30 : 32
+      const height = stopFocused ? 45 : mine ? 41 : unavailable ? 37 : 40
+
       list.push({
         id,
-        latitude: stop.lat,
-        longitude: stop.lng,
-        iconPath,
-        width: stopFocused ? 38 : 32,
-        height: stopFocused ? 38 : 32,
-        anchor: { x: 0.5, y: 0.5 },
-        zIndex: stopFocused ? 20 : mine ? 15 : 8,
+        meta: { type: 'car', id: car._id, stopId: stop.stop_id },
+        marker: {
+          id,
+          latitude: stop.lat,
+          longitude: stop.lng,
+          iconPath,
+          width,
+          height,
+          anchor: { x: 0.5, y: 1 },
+          zIndex: stopFocused ? 22 : mine ? 16 : unavailable ? 7 : 10,
+          customCallout: {
+            anchorY: -4,
+            anchorX: 0,
+            display: 'ALWAYS',
+          },
+        },
         callout: {
-          content: label,
-          color: stopFocused ? '#141A17' : '#FFFFFF',
-          fontSize: 11,
-          borderRadius: 14,
-          bgColor: stopFocused ? '#F2A94B' : unavailable && !mine ? '#6E7A75' : '#1C5C47',
-          padding: 5,
-          display: 'ALWAYS',
-          textAlign: 'center',
+          id,
+          leftText,
+          rightText: seatTxt,
+          variant,
         },
       })
     })
   })
 
-  // 待拼车山友标记
+  // 待拼车山友标记（三态明确区分：未选 / 预览聚焦 / 已加入多选）
   if (pageMode.value !== 'pick_car' && filterTab.value !== 'cars') {
     d.carpool_pool.forEach((p) => {
       if (!isValidCoord(p.pickup_lat, p.pickup_lng)) return
       const id = nextId++
-      markerMetaMap.set(id, { type: 'passenger', id: p._id })
       const isFocused = focusedType.value === 'passenger' && focusedId.value === p._id
       const isPicked = isPassengerSelected(p._id)
-      const shortName =
-        p.user_nickname.length > 5 ? p.user_nickname.slice(0, 5) + '…' : p.user_nickname
+      const shortName = truncateText(p.user_nickname, 5) || '队友'
+      const variant: CalloutVariant = isPicked
+        ? 'pax-picked'
+        : isFocused
+          ? 'pax-focused'
+          : 'pax'
+      const enlarged = isPicked || isFocused
+
       list.push({
         id,
-        latitude: p.pickup_lat,
-        longitude: p.pickup_lng,
-        iconPath: isFocused || isPicked ? '/static/map/pin_selected.png' : '/static/map/pin_passenger.png',
-        width: isFocused || isPicked ? 36 : 30,
-        height: isFocused || isPicked ? 36 : 30,
-        anchor: { x: 0.5, y: 0.5 },
-        zIndex: isFocused ? 20 : isPicked ? 18 : 7,
+        meta: { type: 'passenger', id: p._id },
+        marker: {
+          id,
+          latitude: p.pickup_lat,
+          longitude: p.pickup_lng,
+          iconPath: isPicked ? '/static/map/pin_passenger_selected.png' : '/static/map/pin_passenger.png',
+          width: enlarged ? 35 : 30,
+          height: enlarged ? 43 : 37,
+          anchor: { x: 0.5, y: 1 },
+          zIndex: isFocused ? 22 : isPicked ? 19 : 8,
+          customCallout: {
+            anchorY: -4,
+            anchorX: 0,
+            display: 'ALWAYS',
+          },
+        },
         callout: {
-          content: `${isPicked ? '✓ ' : ''}${shortName} · 需${p.party_size}座`,
-          color: isPicked || isFocused ? '#141A17' : '#FFFFFF',
-          fontSize: 12,
-          borderRadius: 14,
-          bgColor: isPicked || isFocused ? '#F2A94B' : '#C97A2B',
-          padding: 6,
-          display: 'ALWAYS',
-          textAlign: 'center',
+          id,
+          leftText: isPicked ? `✓ ${shortName}` : shortName,
+          rightText: `需${p.party_size || 1}座`,
+          variant,
         },
       })
     })
@@ -733,6 +844,9 @@ const markers = computed<any[]>(() => {
 
   return list
 })
+
+const markers = computed<any[]>(() => markerEntries.value.map((e) => e.marker))
+const calloutItems = computed<CalloutItem[]>(() => markerEntries.value.map((e) => e.callout))
 
 function sortByDistFromOrigin<T extends { lat: number; lng: number }>(
   originLat: number,
@@ -765,7 +879,7 @@ const polylines = computed<any[]>(() => {
           ...validStops.map((pt) => ({ latitude: pt.lat, longitude: pt.lng })),
           { latitude: act.meeting_lat, longitude: act.meeting_lng },
         ],
-        color: '#1C5C47CC',
+        color: isMyCar(focusedCar.value) ? '#2C6E91CC' : '#1E6B52CC',
         width: 5,
         dottedLine: true,
         arrowLine: true,
@@ -872,6 +986,7 @@ onLoad((options) => {
   partySizeParam.value = Math.max(1, Number(options?.partySize || 1) || 1)
   pickupLatParam.value = Number(options?.pickupLat || 0) || 0
   pickupLngParam.value = Number(options?.pickupLng || 0) || 0
+  pickupPointParam.value = safeDecodeParam(options?.pickupPoint)
   initialCarIdParam.value = options?.selectedCarId ? decodeURIComponent(options.selectedCarId) : ''
   if (activityId.value) {
     const cached = api.getCachedActivityDetail(activityId.value)
@@ -906,7 +1021,8 @@ function onMapTap() {
 
 function onMarkerTap(e: any) {
   const markerId = Number(e?.detail?.markerId ?? e?.markerId)
-  const meta = markerMetaMap.get(markerId)
+  const entry = markerEntries.value.find((item) => item.id === markerId)
+  const meta = entry?.meta
   if (!meta) return
   if (meta.type === 'car' && meta.id) {
     focusedType.value = 'car'
@@ -1236,6 +1352,146 @@ async function onBatchPickPassengers() {
   height: 100%;
 }
 
+/* 自定义双色分段气泡（WeChat customCallout 仅允许 cover-view） */
+.map-callout {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  background-color: #ffffff;
+}
+
+.cv-meeting {
+  border-color: rgba(179, 71, 56, 0.35);
+}
+
+.cv-me,
+.cv-my-car,
+.cv-my-car-muted {
+  border-color: rgba(44, 110, 145, 0.32);
+}
+
+.cv-car {
+  border-color: rgba(30, 107, 82, 0.3);
+}
+
+.cv-car-muted {
+  border-color: rgba(122, 134, 129, 0.32);
+}
+
+.cv-pax {
+  border-color: rgba(201, 122, 43, 0.32);
+}
+
+.cv-car-focused,
+.cv-my-car-focused,
+.cv-pax-focused,
+.cv-pax-picked {
+  border: 2px solid #f2a94b;
+  border-radius: 17px;
+  background-color: #fffbf2;
+}
+
+.cv-left {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.cv-right {
+  padding: 4px 8px 4px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  background-color: #ffffff;
+  white-space: nowrap;
+}
+
+.cvl-meeting {
+  background-color: #b34738;
+}
+
+.cvr-meeting {
+  color: #8c2f22;
+}
+
+.cvl-me,
+.cvl-my-car,
+.cvl-my-car-muted {
+  background-color: #2c6e91;
+}
+
+.cvr-me,
+.cvr-my-car {
+  color: #1e4e68;
+}
+
+.cvr-my-car-muted {
+  color: #7a8681;
+}
+
+.cvl-my-car-focused {
+  background-color: #1e4e68;
+}
+
+.cvr-my-car-focused {
+  background-color: #fffbf2;
+  color: #1e4e68;
+}
+
+.cvl-car {
+  background-color: #1e6b52;
+}
+
+.cvr-car {
+  color: #17523e;
+}
+
+.cvl-car-muted {
+  background-color: #7a8681;
+}
+
+.cvr-car-muted {
+  color: #7a8681;
+}
+
+.cvl-car-focused {
+  background-color: #164536;
+}
+
+.cvr-car-focused {
+  background-color: #fffbf2;
+  color: #164536;
+}
+
+.cvl-pax,
+.cvl-pax-focused {
+  background-color: #c97a2b;
+}
+
+.cvr-pax {
+  color: #9e5414;
+}
+
+.cvr-pax-focused {
+  background-color: #fff9ee;
+  color: #9e5414;
+}
+
+.cvl-pax-picked {
+  background-color: #8f4d16;
+}
+
+.cvr-pax-picked {
+  background-color: #fff9ee;
+  color: #8f4d16;
+}
+
 .top-overlay {
   position: absolute;
   top: 20rpx;
@@ -1369,38 +1625,28 @@ async function onBatchPickPassengers() {
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 20rpx;
-  padding: 16rpx 24rpx;
+  flex-wrap: wrap;
+  gap: 14rpx 18rpx;
+  padding: 14rpx 22rpx;
   border-radius: $radius-pill;
-  background-color: rgba(255, 255, 255, 0.94);
+  background-color: rgba(255, 255, 255, 0.95);
   box-shadow: 0 8rpx 26rpx rgba(20, 26, 23, 0.12);
 }
 
 .legend-item {
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  font-size: 22rpx;
+  gap: 6rpx;
+  font-size: 21rpx;
   font-weight: 600;
   color: $color-text;
+  flex-shrink: 0;
 }
 
-.lg-dot {
-  width: 16rpx;
-  height: 16rpx;
-  border-radius: 50%;
-}
-
-.dot-meeting {
-  background-color: #141a17;
-}
-
-.dot-car {
-  background-color: #1c5c47;
-}
-
-.dot-pax {
-  background-color: #c97a2b;
+.lg-pin {
+  width: 22rpx;
+  height: 28rpx;
+  flex-shrink: 0;
 }
 
 .legend-hint {
@@ -1493,8 +1739,8 @@ async function onBatchPickPassengers() {
 }
 
 .mini-tag.me {
-  background-color: #e6f2ec;
-  color: #1c5c47;
+  background-color: #e8f3f9;
+  color: #2c6e91;
 }
 
 .mini-tag.pax {
@@ -1643,8 +1889,8 @@ async function onBatchPickPassengers() {
   gap: 16rpx;
   padding: 18rpx 22rpx;
   border-radius: $radius-pill;
-  background-color: #141a17;
-  box-shadow: 0 12rpx 34rpx rgba(20, 26, 23, 0.28);
+  background-color: $color-primary;
+  box-shadow: 0 12rpx 34rpx rgba(90, 57, 33, 0.28);
 }
 
 .batch-info {

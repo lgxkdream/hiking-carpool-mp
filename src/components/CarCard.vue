@@ -316,7 +316,7 @@ function onTapEmptySeat() {
 .car-no-txt {
   font-size: 23rpx;
   font-weight: 800;
-  color: #f4d19f;
+  color: #fff9f0;
 }
 
 .driver-meta {
@@ -441,7 +441,7 @@ function onTapEmptySeat() {
 
 .seat-avatar-driver {
   background-color: rgba(255, 255, 255, 0.2);
-  color: #f4d19f;
+  color: #fff9f0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -480,7 +480,7 @@ function onTapEmptySeat() {
 .seat-name {
   font-size: 19rpx;
   font-weight: 600;
-  color: #f4d19f;
+  color: #fff9f0;
 }
 
 .seat-name.dark {
@@ -643,7 +643,7 @@ function onTapEmptySeat() {
   height: 28rpx;
   border-radius: 50%;
   background-color: $color-primary;
-  color: #f4d19f;
+  color: #fff9f0;
   font-size: 18rpx;
   font-weight: 800;
   display: flex;

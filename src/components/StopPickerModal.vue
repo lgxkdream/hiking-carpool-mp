@@ -214,7 +214,7 @@ function onConfirm() {
   height: 48rpx;
   border-radius: 14rpx;
   background-color: $color-primary;
-  color: #f4d19f;
+  color: #fff9f0;
   font-size: 22rpx;
   font-weight: 800;
   display: flex;
@@ -287,7 +287,7 @@ function onConfirm() {
 
 .radio-tick {
   font-size: 24rpx;
-  color: #f4d19f;
+  color: #fff9f0;
   font-weight: 800;
 }
 
