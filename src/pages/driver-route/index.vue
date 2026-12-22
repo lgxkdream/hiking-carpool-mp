@@ -1,6 +1,6 @@
 <template>
   <view class="route-page">
-    <NavBar theme="light" :show-back="true" title="接人路线与导航" />
+    <NavBar theme="light" :show-back="true" title="同行途经导航" />
 
     <view v-if="car && detail" class="route-content">
       <!-- 顶部串联地图预览 -->
@@ -54,7 +54,7 @@
               </text>
             </view>
             <text class="summary-sub">
-              已接到 {{ checkedCount }}/{{ occupiedStops.length }} 站
+              已会合 {{ checkedCount }}/{{ occupiedStops.length }} 站
               <text v-if="skippedEmptyCount > 0">
                 · 已自动跳过 {{ skippedEmptyCount }} 个无人上车点
               </text>
@@ -81,7 +81,7 @@
                     <text v-if="nextUncheckedIndex === idx" class="next-tag">下一站</text>
                   </view>
                   <text class="step-sub">
-                    {{ item.stop.pickup_time ? `预计 ${item.stop.pickup_time} · ` : '' }}共 {{ item.totalPeople }} 人待接
+                    {{ item.stop.pickup_time ? `预计 ${item.stop.pickup_time} · ` : '' }}共 {{ item.totalPeople }} 人会合
                   </text>
                 </view>
               </view>
@@ -90,7 +90,7 @@
                 :class="isStopChecked(item.stop.stop_id) ? 'checked' : ''"
                 @click="toggleStopChecked(item.stop.stop_id)"
               >
-                <text>{{ isStopChecked(item.stop.stop_id) ? '已接到' : '标记已接' }}</text>
+                <text>{{ isStopChecked(item.stop.stop_id) ? '已会合' : '标记会合' }}</text>
               </view>
             </view>
 
@@ -126,7 +126,7 @@
                 <view class="step-meta">
                   <view class="step-name-row">
                     <text class="step-name">{{ detail.activity.meeting_point_name }}</text>
-                    <text v-if="allStopsChecked" class="next-tag">全部接齐</text>
+                    <text v-if="allStopsChecked" class="next-tag">全部会合</text>
                   </view>
                   <text class="step-sub">
                     {{ detail.activity.meeting_address || '徒步集合终点' }}
@@ -139,7 +139,7 @@
               :class="allStopsChecked ? 'primary' : ''"
               @click="onNavDestination"
             >
-              {{ allStopsChecked ? '全部接齐 · 导航去徒步集合点' : '导航去徒步集合点' }}
+              {{ allStopsChecked ? '全部会合 · 导航去徒步集合点' : '导航去徒步集合点' }}
             </button>
           </view>
 
@@ -151,7 +151,7 @@
     </view>
 
     <view v-else class="empty-wrap">
-      <text>{{ errorMsg || '正在加载接人路线...' }}</text>
+      <text>{{ errorMsg || '正在加载同行路线...' }}</text>
     </view>
   </view>
 </template>
@@ -253,7 +253,7 @@ const markerEntries = computed<RouteMarkerEntry[]>(() => {
       : done
         ? `✓ 站${circled} ${shortStop}`
         : `站${circled} ${shortStop}`
-    const rightText = done ? '已接到' : `接${item.totalPeople}人`
+    const rightText = done ? '已会合' : `会合${item.totalPeople}人`
 
     list.push({
       marker: {
@@ -405,7 +405,7 @@ function onNavDestination() {
 function onCopyItinerary() {
   if (!detail.value || !car.value) return
   const lines: string[] = [
-    `🚗 接人路线｜${detail.value.activity.title}`,
+    `🚗 同行途经清单｜${detail.value.activity.title}`,
   ]
   occupiedStops.value.forEach((item, idx) => {
     const time = item.stop.pickup_time ? ` (${item.stop.pickup_time})` : ''
@@ -428,7 +428,7 @@ async function loadData(force = false) {
     errorMsg.value = ''
     setTimeout(() => fitAllPoints(), 260)
   } catch (err: any) {
-    errorMsg.value = err.message || '加载接人路线失败'
+    errorMsg.value = err.message || '加载同行路线失败'
   }
 }
 

@@ -3,6 +3,8 @@
 const {
   verifyToken,
   msgSecCheck,
+  imgSecCheckBatch,
+  isCloudFileId,
   resolveTempUrlMap,
   applyTempUrl,
   preserveCloudId,
@@ -220,12 +222,6 @@ function fail(errCode, errMsg) {
 function unwrapDoc(res) {
   if (!res || !res.data) return null
   return Array.isArray(res.data) ? res.data[0] || null : res.data
-}
-
-function isCloudFileId(val) {
-  const s = String(val || '').trim()
-  if (!s || s.startsWith('preset:') || s.startsWith('/static/')) return false
-  return s.startsWith('cloud://') || s.includes('bspapp.com') || s.includes('cloudstatic') || s.includes('tcb.qcloud')
 }
 
 async function safeDeleteCloudFiles(fileList) {
@@ -769,10 +765,10 @@ async function buildActivitySummaries(activities, allRegs, allCars, openid) {
           const rem = Math.max(0, Number(myCar.total_passenger_seats || 0) - occupied)
           myBadge = myCar.is_locked ? '车主·已锁车' : `车主·余${rem}座`
         } else {
-          myBadge = '自驾可拼车'
+          myBadge = '自驾可搭车'
         }
       } else if (myReg.travel_mode === 'DRIVE_SOLO') {
-        myBadge = '自驾不拼车'
+        myBadge = '自驾不搭车'
       } else if (myReg.travel_mode === 'SELF') {
         myBadge = '自行前往'
       } else if (myReg.travel_mode === 'RIDE') {
@@ -780,7 +776,7 @@ async function buildActivitySummaries(activities, allRegs, allCars, openid) {
           const car = carById.get(myReg.car_id)
           myBadge = car ? `已上[${car.driver_nickname}]的车` : '已上车'
         } else {
-          myBadge = '待拼车'
+          myBadge = '待搭车'
         }
       }
     }
@@ -1129,7 +1125,27 @@ module.exports = {
         ...(creatorReg.carDraft ? creatorReg.carDraft.pickup_stops.map((s) => s.name) : []),
       )
     }
-    await msgSecCheck(openid, secTexts.join('\n'))
+    try {
+      await msgSecCheck(openid, secTexts.join('\n'))
+    } catch (err) {
+      return fail(
+        (err && err.errCode) || 'CONTENT_RISKY',
+        (err && err.message) || '输入内容可能包含违规信息，请调整后再提交',
+      )
+    }
+
+    const createImages = [clean.cover_image, clean.group_qrcode, ...(clean.track_images || [])]
+    try {
+      await imgSecCheckBatch(openid, createImages, { scene: 2 })
+    } catch (err) {
+      if (err && err.errCode === 'CONTENT_RISKY' && err.fileId && String(err.fileId).startsWith('cloud://')) {
+        await safeDeleteCloudFiles([err.fileId])
+      }
+      return fail(
+        (err && err.errCode) || 'CONTENT_RISKY',
+        (err && err.message) || '图片可能包含违规内容，请更换后再试',
+      )
+    }
     const now = Date.now()
 
     const transaction = await db.startTransaction()
@@ -1255,14 +1271,45 @@ module.exports = {
       )
     }
 
-    await msgSecCheck(openid, [clean.title, clean.description, clean.extra_disclaimer].join('\n'))
+    try {
+      await msgSecCheck(openid, [clean.title, clean.description, clean.extra_disclaimer].join('\n'))
+    } catch (err) {
+      return fail(
+        (err && err.errCode) || 'CONTENT_RISKY',
+        (err && err.message) || '输入内容可能包含违规信息，请调整后再提交',
+      )
+    }
 
     const existingCloudFiles = [act.cover_image, act.group_qrcode, ...(act.track_images || [])]
+    const existingFileSet = new Set(existingCloudFiles.filter(Boolean))
     clean.cover_image = preserveCloudId(clean.cover_image, existingCloudFiles)
     clean.group_qrcode = preserveCloudId(clean.group_qrcode, existingCloudFiles)
     clean.track_images = (clean.track_images || []).map((img) =>
       preserveCloudId(img, existingCloudFiles),
     )
+
+    const newImages = [clean.cover_image, clean.group_qrcode, ...(clean.track_images || [])].filter(
+      (img) => img && !existingFileSet.has(img),
+    )
+    if (newImages.length > 0) {
+      try {
+        await imgSecCheckBatch(openid, newImages, { scene: 2 })
+      } catch (err) {
+        if (
+          err &&
+          err.errCode === 'CONTENT_RISKY' &&
+          err.fileId &&
+          String(err.fileId).startsWith('cloud://') &&
+          !existingFileSet.has(err.fileId)
+        ) {
+          await safeDeleteCloudFiles([err.fileId])
+        }
+        return fail(
+          (err && err.errCode) || 'CONTENT_RISKY',
+          (err && err.message) || '图片可能包含违规内容，请更换后再试',
+        )
+      }
+    }
 
     await db.collection(ACT_COL).doc(activityId).update({
       ...clean,
@@ -1383,16 +1430,23 @@ module.exports = {
       }
     }
 
-    await msgSecCheck(
-      openid,
-      [
-        pickupPoint,
-        remark,
-        companionsNote,
-        carDraft ? carDraft.car_note : '',
-        ...(carDraft ? carDraft.pickup_stops.map((s) => s.name) : []),
-      ].join('\n'),
-    )
+    try {
+      await msgSecCheck(
+        openid,
+        [
+          pickupPoint,
+          remark,
+          companionsNote,
+          carDraft ? carDraft.car_note : '',
+          ...(carDraft ? carDraft.pickup_stops.map((s) => s.name) : []),
+        ].join('\n'),
+      )
+    } catch (err) {
+      return fail(
+        (err && err.errCode) || 'CONTENT_RISKY',
+        (err && err.message) || '输入内容可能包含违规信息，请调整后再提交',
+      )
+    }
 
     // 预先查询是否已有活跃报名（事务外预查，避免事务内 where 操作限制）
     const existingRes = await db
@@ -1438,10 +1492,10 @@ module.exports = {
         const carSnap = await transaction.collection(CAR_COL).doc(selectedCarId).get()
         const car = unwrapDoc(carSnap)
         if (!car || car.activity_id !== activityId || car.status !== 'ACTIVE') {
-          throw new Error('所选车辆已不可用，请重新选择或进入待拼车池')
+          throw new Error('所选车辆已不可用，请重新选择或进入待搭车池')
         }
         if (car.is_locked) {
-          throw new Error('该车辆已锁定发车，不再接人')
+          throw new Error('该车辆已锁定座位，暂不开放选座')
         }
         const occupied = Number(car.occupied_seats || 0)
         const total = Number(car.total_passenger_seats || 0)
@@ -1573,16 +1627,23 @@ module.exports = {
       }
     }
 
-    await msgSecCheck(
-      openid,
-      [
-        pickupPoint,
-        payload.remark || '',
-        payload.companions_note || '',
-        carDraft ? carDraft.car_note : '',
-        ...(carDraft ? carDraft.pickup_stops.map((s) => s.name) : []),
-      ].join('\n'),
-    )
+    try {
+      await msgSecCheck(
+        openid,
+        [
+          pickupPoint,
+          payload.remark || '',
+          payload.companions_note || '',
+          carDraft ? carDraft.car_note : '',
+          ...(carDraft ? carDraft.pickup_stops.map((s) => s.name) : []),
+        ].join('\n'),
+      )
+    } catch (err) {
+      return fail(
+        (err && err.errCode) || 'CONTENT_RISKY',
+        (err && err.message) || '输入内容可能包含违规信息，请调整后再提交',
+      )
+    }
 
     // 预查原车辆及同车乘客、候补队列（供事务内单条 doc 更新）
     const [existingCarsRes, waitlistRes] = await Promise.all([
@@ -1676,13 +1737,13 @@ module.exports = {
                 }
               }
             } else {
-              // 退出车主身份：物理删除车辆记录，并逐条将乘客移回待拼车池
+              // 退出车主身份：物理删除车辆记录，并逐条将搭车队友移回待搭车池
               await transaction.collection(CAR_COL).doc(carDoc._id).remove()
               for (const p of existingPassengers) {
                 await transaction.collection(REG_COL).doc(p._id).update({
                   car_id: null,
                   assigned_stop_id: null,
-                  driver_action_notice: `车主 [${user.nickname}] 已调整出行方式，你已自动回到待拼车池，请重新选座`,
+                  driver_action_notice: `车主 [${user.nickname}] 已调整出行方式，你已自动回到待搭车池，请重新选座`,
                   updated_at: now,
                 })
               }
@@ -1736,13 +1797,13 @@ module.exports = {
           }
           const sameCar = reg.travel_mode === 'RIDE' && reg.car_id === requestedCarId
           if (!sameCar && targetCar.is_locked) {
-            throw new Error('该车辆已锁定发车，不再接人')
+            throw new Error('该车辆已锁定座位，暂不开放选座')
           }
           const effectiveOccupied = sameCar
             ? Math.max(0, Number(targetCar.occupied_seats || 0) - oldPartySize)
             : Number(targetCar.occupied_seats || 0)
           if (effectiveOccupied + newPartySize > Number(targetCar.total_passenger_seats || 0)) {
-            throw new Error('该车余座不足，请更换车辆或回待拼车池')
+            throw new Error('该车余座不足，请更换车辆或回待搭车池')
           }
           const chosenStop = resolveCarStopChoice(
             targetCar,
@@ -1864,7 +1925,7 @@ module.exports = {
             await transaction.collection(REG_COL).doc(p._id).update({
               car_id: null,
               assigned_stop_id: null,
-              driver_action_notice: `车主 [${reg.user_nickname}] 已取消报名，你已自动回到待拼车池，请重新选座`,
+              driver_action_notice: `车主 [${reg.user_nickname}] 已取消报名，你已自动回到待搭车池，请重新选座`,
               updated_at: now,
             })
           }
@@ -2088,7 +2149,7 @@ module.exports = {
           throw new Error('该车辆已不可用')
         }
         if (newCar.is_locked) {
-          throw new Error('该车辆已锁定发车，不再接人')
+          throw new Error('该车辆已锁定座位，暂不开放选座')
         }
         const occ = Number(newCar.occupied_seats || 0)
         const total = Number(newCar.total_passenger_seats || 0)
@@ -2156,10 +2217,10 @@ module.exports = {
         throw new Error('搭车人不存在')
       }
       if (passenger.status !== 'CONFIRMED' || passenger.travel_mode !== 'RIDE') {
-        throw new Error('该用户当前不在待拼车状态')
+        throw new Error('该用户当前不在待搭车状态')
       }
       if (passenger.car_id) {
-        throw new Error('晚了一步，TA 已经被其他车主接走了')
+        throw new Error('晚了一步，TA 已加入其他同行车辆')
       }
 
       const size = Number(passenger.party_size || 1)
@@ -2188,7 +2249,7 @@ module.exports = {
         pickup_point: chosenStop.name,
         pickup_lat: chosenStop.lat,
         pickup_lng: chosenStop.lng,
-        driver_action_notice: `车主 [${car.driver_nickname}] 已接你上车，约定上车点：${chosenStop.name}${stopTime}，不合适可随时换站`,
+        driver_action_notice: `车主 [${car.driver_nickname}] 已邀请你搭车，约定上车点：${chosenStop.name}${stopTime}，不合适可随时换站`,
         updated_at: now,
       })
 
@@ -2213,7 +2274,7 @@ module.exports = {
       ...new Set(rawIds.map((id) => String(id || '').trim()).filter(Boolean)),
     ]
     if (!carId) return fail('INVALID_PARAM', '缺少车辆 ID')
-    if (passengerRegIds.length === 0) return fail('INVALID_PARAM', '请至少选择一位待拼车队友')
+    if (passengerRegIds.length === 0) return fail('INVALID_PARAM', '请至少选择一位待搭车队友')
     if (passengerRegIds.length > 10) return fail('INVALID_PARAM', '单次最多选择 10 位队友')
 
     const now = Date.now()
@@ -2233,10 +2294,10 @@ module.exports = {
           throw new Error('部分所选搭车人已不存在，请刷新后重试')
         }
         if (p.status !== 'CONFIRMED' || p.travel_mode !== 'RIDE') {
-          throw new Error(`「${p.user_nickname || '队友'}」当前不在待拼车状态`)
+          throw new Error(`「${p.user_nickname || '队友'}」当前不在待搭车状态`)
         }
         if (p.car_id) {
-          throw new Error(`晚了一步，「${p.user_nickname || '队友'}」已被其他车主接走了`)
+          throw new Error(`晚了一步，「${p.user_nickname || '队友'}」已加入其他同行车辆`)
         }
         passengers.push(p)
       }
@@ -2268,7 +2329,7 @@ module.exports = {
           pickup_point: chosenStop.name,
           pickup_lat: chosenStop.lat,
           pickup_lng: chosenStop.lng,
-          driver_action_notice: `车主 [${car.driver_nickname}] 已接你上车，约定上车点：${chosenStop.name}${stopTime}，不合适可随时换站`,
+          driver_action_notice: `车主 [${car.driver_nickname}] 已邀请你搭车，约定上车点：${chosenStop.name}${stopTime}，不合适可随时换站`,
           updated_at: now,
         })
       }
@@ -2309,7 +2370,7 @@ module.exports = {
       await transaction.collection(REG_COL).doc(passengerRegId).update({
         car_id: null,
         assigned_stop_id: null,
-        driver_action_notice: `你已被移出 [${car.driver_nickname}] 的车，已回到待拼车池，请重新选座`,
+        driver_action_notice: `你已被移出 [${car.driver_nickname}] 的车，已回到待搭车池，请重新选座`,
         updated_at: now,
       })
 

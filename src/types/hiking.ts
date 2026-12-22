@@ -235,16 +235,16 @@ export const DIFFICULTY_COLORS: Record<DifficultyLevel, { bg: string; text: stri
 }
 
 export const TRAVEL_MODE_LABELS: Record<TravelMode, string> = {
-  DRIVE_SHARE: '自驾可拼车',
-  DRIVE_SOLO: '自驾不拼车',
+  DRIVE_SHARE: '自驾可搭车',
+  DRIVE_SOLO: '自驾不搭车',
   RIDE: '搭车',
   SELF: '自行前往',
 }
 
 export const TRAVEL_MODE_DESC: Record<TravelMode, string> = {
-  DRIVE_SHARE: '我有空位，欢迎顺路伙伴选座',
-  DRIVE_SOLO: '自己开车，暂不载人拼车',
-  RIDE: '希望搭顺风车，先选座或进池',
+  DRIVE_SHARE: '我有空位，欢迎顺路队友选座',
+  DRIVE_SOLO: '自己开车，暂不载人搭车',
+  RIDE: '希望顺路搭车，先选座或进池',
   SELF: '地铁/公交/打车自行到集合点',
 }
 

@@ -163,10 +163,10 @@ export function buildGroupRosterText(detail: ActivityDetail): string {
   if (activity.track_ref) {
     lines.push(`🔗 轨迹：${activity.track_ref}`)
   }
-  lines.push(`👥 进度：已报 ${cap}（🚗余${totalFreeSeats}座 · 🙋待拼车${waitingCount}人）`)
+  lines.push(`👥 进度：已报 ${cap}（🚗余${totalFreeSeats}座 · 🙋待搭车${waitingCount}人）`)
 
   if (cars.length > 0) {
-    lines.push('', '【拼车编组】')
+    lines.push('', '【搭车编组】')
     cars.forEach((car, idx) => {
       const driverReg = detail.confirmed_regs.find((r) => r._id === car.registration_id)
       const driverLabel = driverReg ? formatMemberName(driverReg) : car.driver_nickname
@@ -199,7 +199,7 @@ export function buildGroupRosterText(detail: ActivityDetail): string {
   }
 
   if (carpool_pool.length > 0) {
-    lines.push('', '【待拼车池】')
+    lines.push('', '【待搭车池】')
     carpool_pool.forEach((p) => {
       lines.push(
         `🙋 ${formatMemberName(p)}（${p.party_size}人 · 期望上车点：${p.pickup_point || '待定'}）`,
@@ -212,7 +212,7 @@ export function buildGroupRosterText(detail: ActivityDetail): string {
   if (soloDrivers.length > 0 || selfGoers.length > 0) {
     lines.push('', '【其他出行】')
     if (soloDrivers.length > 0) {
-      lines.push(`🚙 自驾不拼车：${soloDrivers.map(formatMemberName).join('、')}`)
+      lines.push(`🚙 自驾不搭车：${soloDrivers.map(formatMemberName).join('、')}`)
     }
     if (selfGoers.length > 0) {
       lines.push(`🚇 自行前往：${selfGoers.map(formatMemberName).join('、')}`)
@@ -226,6 +226,6 @@ export function buildGroupRosterText(detail: ActivityDetail): string {
     })
   }
 
-  lines.push('', '👉 点击群内小程序卡片查看轨迹、选座拼车或报名')
+  lines.push('', '👉 点击群内小程序卡片查看轨迹、选座搭车或报名')
   return lines.join('\n')
 }

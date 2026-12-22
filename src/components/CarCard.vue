@@ -133,7 +133,7 @@
         >
           {{
             occupiedStopCount > 0
-              ? `接人路线与导航（途经 ${occupiedStopCount} 站）`
+              ? `同行途经导航（途经 ${occupiedStopCount} 站）`
               : '导航去徒步集合点'
           }}
         </button>
@@ -142,7 +142,7 @@
           :class="car.is_locked ? 'unlock-btn' : 'lock-btn'"
           @click="emit('toggle-lock', car._id, !car.is_locked)"
         >
-          {{ car.is_locked ? '解锁继续接人' : '锁定发车（不再接人）' }}
+          {{ car.is_locked ? '解锁开放选座' : '锁定座位（暂不开放）' }}
         </button>
       </template>
       <template v-else-if="canActAsPassenger">
@@ -151,7 +151,7 @@
           class="footer-btn leave-btn"
           @click="emit('leave-car', car._id)"
         >
-          下车回到待拼车池
+          下车回到待搭车池
         </button>
         <button v-else-if="car.is_locked" class="footer-btn disabled-btn" disabled>
           车主已锁车

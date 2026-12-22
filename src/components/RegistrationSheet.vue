@@ -67,9 +67,9 @@
           </view>
         </view>
 
-        <!-- 自驾可拼车字段 -->
+        <!-- 自驾可搭车字段 -->
         <view v-if="travelMode === 'DRIVE_SHARE'" class="section dynamic-box">
-          <text class="box-title">🚗 车辆拼车信息</text>
+          <text class="box-title">🚗 车辆搭车信息</text>
           <view class="label-row mb-16">
             <text class="sub-label no-mb">可载乘客座位数（不含你及同行同伴）</text>
             <view class="stepper">
@@ -117,7 +117,7 @@
             />
             <text class="privacy-hint mb-16">建议选附近地铁站或商圈，保护住址隐私</text>
           </template>
-          <text v-else class="privacy-hint mb-14">已选定具体车辆，上车点将直接绑定该车站点（如需进待拼车池再自选位置）。</text>
+          <text v-else class="privacy-hint mb-14">已选定具体车辆，上车点将直接绑定该车站点（如需进待搭车池再自选位置）。</text>
 
           <template v-if="canPickCarNow">
             <view class="pick-header-row">
@@ -132,7 +132,7 @@
                 :class="selectedCarId === null ? 'car-picked' : ''"
                 @click="onPickPoolOption"
               >
-                <text class="cp-title">暂不选车，先进入「待拼车池」</text>
+                <text class="cp-title">暂不选车，先进入「待搭车池」</text>
                 <text class="cp-sub">顺路车主看到后会直接捞你上车</text>
               </view>
               <view
@@ -190,7 +190,7 @@
             {{
               activity.need_approval && !isEdit
                 ? '本行程需审核，审核通过后可在详情页选座或由车主捞人。'
-                : '提交后将进入待拼车池，车主有空位时可直接捞你上车。'
+                : '提交后将进入待搭车池，车主有空位时可直接捞你上车。'
             }}
           </text>
         </view>
@@ -481,7 +481,7 @@ function changeParty(delta: number) {
     const car = props.cars.find((c) => c._id === selectedCarId.value)
     if (car && !isCarSelectable(car)) {
       selectedCarId.value = null
-      uni.showToast({ title: '所选车辆余座不足，已切回待拼车池', icon: 'none' })
+      uni.showToast({ title: '所选车辆余座不足，已切回待搭车池', icon: 'none' })
     }
   }
 }
@@ -494,7 +494,7 @@ function onPickPoolOption() {
 function onPickCarOption(car: Car) {
   if (!isCarSelectable(car)) {
     uni.showToast({
-      title: car.is_locked ? '该车已锁定发车' : `余座不足（需 ${partySize.value} 座）`,
+      title: car.is_locked ? '该车已锁定座位' : `余座不足（需 ${partySize.value} 座）`,
       icon: 'none',
     })
     return
@@ -601,7 +601,7 @@ function onSubmit() {
     const count = props.existingCar!.occupied_seats
     uni.showModal({
       title: '变更出行方式提示',
-      content: `你车上已有 ${count} 位搭车队友，变更后他们将自动回到待拼车池，是否继续？`,
+      content: `你车上已有 ${count} 位搭车队友，变更后他们将自动回到待搭车池，是否继续？`,
       confirmText: '确认变更',
       success: (res) => {
         if (res.confirm) doEmit()
@@ -620,7 +620,7 @@ function onCancelReg() {
     title: '确认取消报名？',
     content:
       passengerCount > 0
-        ? `你车上已有 ${passengerCount} 位搭车队友，取消后他们将自动回到待拼车池。`
+        ? `你车上已有 ${passengerCount} 位搭车队友，取消后他们将自动回到待搭车池。`
         : '取消后释放的名额将自动递补给候补队友。',
     confirmText: '确认取消',
     confirmColor: '#C9443D',

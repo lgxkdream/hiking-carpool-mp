@@ -1,7 +1,7 @@
 <template>
   <view class="stops-editor">
     <view class="editor-head">
-      <text class="sub-label required no-mb">上车点设置（按接人顺序，1~5 站）</text>
+      <text class="sub-label required no-mb">上车点设置（按途经顺序，1~5 站）</text>
       <text class="stop-count">{{ modelValue.length }}/5</text>
     </view>
 

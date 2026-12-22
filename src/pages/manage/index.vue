@@ -180,7 +180,7 @@ function onChangeStatus(status: ActivityStatus) {
 function onDeleteActivity() {
   uni.showModal({
     title: '确认永久删除本场行程？',
-    content: '将彻底删除行程本身、所有报名名单、拼车车辆记录及相关上传图片，无法恢复。',
+    content: '将彻底删除行程本身、所有报名名单、搭车车辆记录及相关上传图片，无法恢复。',
     confirmText: '永久删除',
     confirmColor: '#B84238',
     success: async (res) => {
@@ -226,7 +226,7 @@ function onRemoveMember(reg: Registration) {
   uni.showModal({
     title: `移出 ${reg.user_nickname}`,
     content: isDriver
-      ? '该成员是拼车车主，移出后其车上乘客将自动回到待拼车池。'
+      ? '该成员是搭车车主，移出后其车上搭车队友将自动回到待搭车池。'
       : '移出后释放的名额将自动递补给候补队友。',
     confirmColor: '#C9443D',
     success: async (res) => {

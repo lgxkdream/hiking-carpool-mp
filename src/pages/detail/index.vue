@@ -199,14 +199,14 @@
         </view>
       </view>
 
-      <!-- 分段切换：同行拼车 / 全部名单 -->
+      <!-- 分段切换：同行搭车 / 全部名单 -->
       <view class="seg-tabs">
         <view
           class="seg-tab"
           :class="boardTab === 'carpool' ? 'active' : ''"
           @click="boardTab = 'carpool'"
         >
-          <text>同行拼车</text>
+          <text>同行搭车</text>
           <text class="seg-sub">{{ detail.cars.length }}车 · 余{{ totalFreeSeats }}座</text>
         </view>
         <view
@@ -219,18 +219,18 @@
         </view>
       </view>
 
-      <!-- Tab 1: 同行拼车 -->
+      <!-- Tab 1: 同行搭车 -->
       <view v-if="boardTab === 'carpool'" class="board-body">
-        <!-- 拼车地图入口 -->
+        <!-- 搭车地图入口 -->
         <view class="map-entry-card" @click="openCarpoolMap">
           <view class="map-entry-left">
             <view class="map-entry-icon">🗺</view>
             <view class="map-entry-meta">
-              <text class="map-entry-title">拼车地图 · 看位置选顺路</text>
+              <text class="map-entry-title">搭车地图 · 看位置选顺路</text>
               <text class="map-entry-sub">
                 {{
                   detail.my_car
-                    ? '在地图上查看待拼车队友，支持多选一键捞人'
+                    ? '在地图上查看待搭车队友，支持多选一键捞人'
                     : '查看各车出发点与顺路方向虚线，一键选车上车'
                 }}
               </text>
@@ -240,8 +240,8 @@
         </view>
 
         <view v-if="detail.cars.length === 0" class="card empty-carpool">
-          <text class="empty-txt">暂时还没有可拼车车辆</text>
-          <text class="empty-sub">如果你自驾且有空位，报名选「自驾可拼车」即可发车位</text>
+          <text class="empty-txt">暂时还没有可搭车车辆</text>
+          <text class="empty-sub">如果你自驾且有空位，报名选「自驾可搭车」即可发车位</text>
         </view>
 
         <CarCard
@@ -261,15 +261,15 @@
           @toggle-lock="onDriverToggleLock"
         />
 
-        <!-- 待拼车池 -->
+        <!-- 待搭车池 -->
         <view class="card pool-card">
           <view class="pool-head">
-            <text class="pool-title">待拼车池（{{ poolHeadCount }}人）</text>
-            <text class="pool-sub">车主可直接接顺路队友同行</text>
+            <text class="pool-title">待搭车池（{{ poolHeadCount }}人）</text>
+            <text class="pool-sub">车主可直接邀请顺路队友搭车</text>
           </view>
 
           <view v-if="detail.carpool_pool.length === 0" class="empty-pool">
-            <text>暂无等待拼车的队友</text>
+            <text>暂无等待搭车的队友</text>
           </view>
 
           <view v-for="p in detail.carpool_pool" :key="p._id" class="pool-row">
@@ -293,7 +293,7 @@
               class="btn-amber pick-pool-btn"
               @click="onDriverPick(p)"
             >
-              接TA同行
+              邀TA搭车
             </button>
             <text
               v-else-if="detail.my_car && !detail.my_car.is_locked && p.party_size > detail.my_car.remaining_seats"
@@ -413,7 +413,7 @@
       <view class="qr-modal-card">
         <text class="qr-modal-badge">报名已确认</text>
         <text class="qr-modal-title">扫码进入行程微信群</text>
-        <text class="qr-modal-sub">长按下方二维码识别进群，方便接收出发与拼车通知</text>
+        <text class="qr-modal-sub">长按下方二维码识别进群，方便接收出发与搭车通知</text>
         <view class="qr-modal-img-wrap" @click="previewGroupQrcode">
           <image
             class="qr-modal-img"
@@ -563,7 +563,7 @@ function getRosterBadge(r: Registration): { text: string; tone: 'moss' | 'amber'
   const d = detail.value
   if (r.travel_mode === 'DRIVE_SHARE') {
     const car = d?.cars.find((c) => c.registration_id === r._id)
-    if (!car) return { text: '自驾可拼车', tone: 'neutral' }
+    if (!car) return { text: '自驾可搭车', tone: 'neutral' }
     if (car.is_locked) return { text: '车主·已锁车', tone: 'amber' }
     if (car.remaining_seats > 0) return { text: `车主·余${car.remaining_seats}座`, tone: 'moss' }
     return { text: '车主·已满座', tone: 'neutral' }
@@ -575,9 +575,9 @@ function getRosterBadge(r: Registration): { text: string; tone: 'moss' | 'amber'
       const shortNick = nick.length > 6 ? `${nick.slice(0, 6)}…` : nick
       return { text: car ? `已上[${shortNick}]的车` : '已上车', tone: 'moss' }
     }
-    return { text: '待拼车', tone: 'amber' }
+    return { text: '待搭车', tone: 'amber' }
   }
-  if (r.travel_mode === 'DRIVE_SOLO') return { text: '自驾不拼车', tone: 'neutral' }
+  if (r.travel_mode === 'DRIVE_SOLO') return { text: '自驾不搭车', tone: 'neutral' }
   return { text: '自行前往', tone: 'neutral' }
 }
 
@@ -636,7 +636,7 @@ const myStatusText = computed(() => {
   const modeText = TRAVEL_MODE_LABELS[mr.travel_mode]
   if (mr.travel_mode === 'RIDE') {
     const car = d.cars.find((c) => c._id === mr.car_id)
-    if (!car) return '已报名 · 待拼车池等待选座'
+    if (!car) return '已报名 · 待搭车池等待选座'
     const stop = myAgreedStop.value
     const stopLabel = stop ? ` · ${stop.name}${stop.pickup_time ? ` ${stop.pickup_time}` : ''}` : ''
     return `已上 [${car.driver_nickname}] 的车${stopLabel}`
@@ -1000,12 +1000,12 @@ async function onLeaveCar() {
   if (!detail.value?.my_registration) return
   uni.showModal({
     title: '确认下车？',
-    content: '下车后你将回到待拼车池，释放的座位可供其他队友选择。',
+    content: '下车后你将回到待搭车池，释放的座位可供其他队友选择。',
     success: async (res) => {
       if (!res.confirm || !detail.value?.my_registration) return
       try {
         detail.value = await api.selectCar(detail.value.my_registration._id, null)
-        uni.showToast({ title: '已回到待拼车池', icon: 'none' })
+        uni.showToast({ title: '已回到待搭车池', icon: 'none' })
       } catch (err: any) {
         uni.showToast({ title: err.message || '操作失败', icon: 'none' })
       }
@@ -1018,7 +1018,7 @@ async function doDriverPick(p: Registration, assignedStopId?: string | null) {
   if (!myCar) return
   try {
     detail.value = await api.driverPickPassenger(myCar._id, p._id, assignedStopId)
-    uni.showToast({ title: `已接 ${p.user_nickname} 上车`, icon: 'success' })
+    uni.showToast({ title: `已邀请 ${p.user_nickname} 搭车`, icon: 'success' })
   } catch (err: any) {
     uni.showToast({ title: err.message || '操作失败', icon: 'none' })
     await loadDetail(true)
@@ -1042,7 +1042,7 @@ async function onDriverPick(p: Registration) {
     refLat: p.pickup_lat,
     refLng: p.pickup_lng,
     paxCounts: getPassengerCountByStop(myCar),
-    confirmText: '确认并接 TA 上车',
+    confirmText: '确认并邀请 TA 搭车',
     onConfirm: (stopId) => {
       doDriverPick(p, stopId)
     },
@@ -1051,14 +1051,14 @@ async function onDriverPick(p: Registration) {
 
 async function onDriverRemovePassenger(carId: string, passengerRegId: string, nickname: string) {
   uni.showModal({
-    title: '移出乘客',
-    content: `确认将「${nickname}」移回待拼车池吗？`,
+    title: '移出搭车队友',
+    content: `确认将「${nickname}」移回待搭车池吗？`,
     confirmColor: '#B84238',
     success: async (res) => {
       if (!res.confirm) return
       try {
         detail.value = await api.driverRemovePassenger(carId, passengerRegId)
-        uni.showToast({ title: '已移回待拼车池', icon: 'none' })
+        uni.showToast({ title: '已移回待搭车池', icon: 'none' })
       } catch (err: any) {
         uni.showToast({ title: err.message || '移出失败', icon: 'none' })
       }
@@ -1069,7 +1069,7 @@ async function onDriverRemovePassenger(carId: string, passengerRegId: string, ni
 async function onDriverToggleLock(carId: string, isLocked: boolean) {
   try {
     detail.value = await api.driverToggleLock(carId, isLocked)
-    uni.showToast({ title: isLocked ? '已锁定发车' : '已解锁继续接人', icon: 'none' })
+    uni.showToast({ title: isLocked ? '已锁定座位' : '已解锁开放选座', icon: 'none' })
   } catch (err: any) {
     uni.showToast({ title: err.message || '操作失败', icon: 'none' })
   }

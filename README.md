@@ -1,6 +1,6 @@
-# 荒野拾光同行 · 徒步行程与拼车微信小程序
+# 荒野拾光同行 · 徒步行程与顺路搭车微信小程序
 
-基于 **uni-app (Vue 3 + TypeScript + Vite) + uniCloud（支付宝云免费空间）** 实现的纯微信群徒步组队与拼车工具。**无需购买服务器、无需购买独立数据库、无需购买备案域名**。
+基于 **uni-app (Vue 3 + TypeScript + Vite) + uniCloud（支付宝云免费空间）** 实现的纯微信群徒步组队与顺路搭车工具。**无需购买服务器、无需购买独立数据库、无需购买备案域名**。
 
 ## 目录结构
 
@@ -11,7 +11,7 @@ hiking-carpool-mp/
 │   │   ├── index.ts                # 统一 API 层（auto 自动识别云端/本地演示模式）
 │   │   └── mockEngine.ts           # 本地 Storage 持久化演示引擎（内置 1 条示例活动）
 │   ├── components/
-│   │   ├── CarCard.vue             # 拼车车辆卡片（座位槽位可视化、选座/锁车/移出）
+│   │   ├── CarCard.vue             # 搭车车辆卡片（座位槽位可视化、选座/锁座/移出）
 │   │   ├── DisclaimerModal.vue     # 户外 AA 免责声明弹窗
 │   │   ├── ProfileModal.vue        # 微信合规头像/群昵称设置弹窗
 │   │   └── RegistrationSheet.vue   # 报名 / 修改出行弹窗（含同伴、4种出行方式）
@@ -19,23 +19,23 @@ hiking-carpool-mp/
 │   ├── pages/
 │   │   ├── index/index.vue         # 首页（我的活动工作台 + 历史活动复用）
 │   │   ├── create/index.vue        # 发起 / 编辑 / 复制活动页（两步路/六只脚轻引用）
-│   │   ├── detail/index.vue        # 活动详情页（拼车看板、待拼车池、转发卡片、复制接龙）
+│   │   ├── detail/index.vue        # 活动详情页（搭车看板、待搭车池、转发卡片、复制接龙）
 │   │   └── manage/index.vue        # 发起人管理页（审核通过/婉拒、移出成员、截止/取消）
 │   ├── types/hiking.ts             # 全量 TypeScript 类型定义
 │   └── utils/                      # 免责声明、日期格式化、动态分享标题、群接龙文本生成
 └── uniCloud-alipay/
     ├── database/db_init.json       # 4 张云数据库集合 Schema 与索引定义
     └── cloudfunctions/
-        ├── common/wx-auth/         # 微信 code2Session、HMAC Token、msgSecCheck 安全校验
-        ├── user-co/                # 登录与资料同步云对象
-        └── hiking-co/              # 活动/报名/拼车/候补事务云对象（全单条 doc 原子更新）
+        ├── common/wx-auth/         # 微信 code2Session、HMAC Token、msgSecCheck / 图片安全校验
+        ├── user-co/                # 登录、资料同步与图片安全校验云对象
+        └── hiking-co/              # 活动/报名/搭车/候补事务云对象（全单条 doc 原子更新）
 ```
 
 ---
 
 ## 一、零配置本地预览（立刻看交互）
 
-项目内置了 `DATA_MODE = 'auto'`：在尚未绑定 uniCloud 支付宝云空间时，会自动使用 `mockEngine.ts` + 预置示例活动（香山大环线），可直接体验发活动、报名带同伴、选座、待拼车池捞人、锁车、复制接龙清单等完整流程。
+项目内置了 `DATA_MODE = 'auto'`：在尚未绑定 uniCloud 支付宝云空间时，会自动使用 `mockEngine.ts` + 预置示例活动（香山大环线），可直接体验发活动、报名带同伴、选座、待搭车池捞人、锁座、复制接龙清单等完整流程。
 
 ```bash
 cd /Users/lgxkdream/Documents/work/code/other/hiking-carpool-mp
@@ -153,5 +153,5 @@ npm run build:mp-weixin # 编译生成 dist/build/mp-weixin
 ## 三、核心安全与并发保证
 
 - **单条文档事务防超卖**：`hiking-co` 在报名占名额、搭车选座/换车、车主捞人、取消自动递补候补队列时均使用 `db.startTransaction()` + 单条 `.doc(id).get()/.update()`，严格兼容支付宝云事务约束，防止多人抢最后一个车位超载。
-- **防幽灵车位**：车主减少座位数不得小于已占座人数；车主取消报名或切换为不拼车时，会自动停用车辆并将车内所有乘客移回「待拼车池」并写入顶部提醒。
-- **内容安全校验**：发活动标题、描述、补充免责、用户昵称、报名备注及车辆备注已预留 `wx.msgSecCheck` 文本安全校验，填入 `WX_APPID`/`WX_APPSECRET` 后自动生效。
+- **防幽灵车位**：车主减少座位数不得小于已占座人数；车主取消报名或切换为自驾不搭车时，会自动停用车辆并将车内所有搭车队友移回「待搭车池」并写入顶部提醒。
+- **内容安全校验**：发活动标题、描述、补充免责、用户昵称、报名备注及车辆备注已接入 `msg_sec_check` v2 文本安全校验；用户上传的头像、行程封面、路线截图与群二维码已接入 `img_sec_check` 同步拦截 + `media_check_async` v2 异步检测（命中风险自动拦截并清理云存储文件），填入 `WX_APPID`/`WX_APPSECRET` 后自动生效。

@@ -133,10 +133,10 @@ async function code2Session(code) {
   }
 }
 
-async function getAccessToken() {
+async function getAccessToken(forceRefresh = false) {
   const { appId, appSecret } = loadConfig()
   if (!isConfigured(appId) || !isConfigured(appSecret)) return ''
-  if (accessTokenCache.token && accessTokenCache.expiresAt > Date.now() + 60 * 1000) {
+  if (!forceRefresh && accessTokenCache.token && accessTokenCache.expiresAt > Date.now() + 60 * 1000) {
     return accessTokenCache.token
   }
 
@@ -159,6 +159,10 @@ async function getAccessToken() {
   return data.access_token
 }
 
+function isTokenExpiredErrcode(errcode) {
+  return errcode === 40001 || errcode === 42001 || errcode === 40014
+}
+
 /**
  * 微信文本内容安全校验（msg_sec_check v2）
  * 若尚未配置 WX_APPID/WX_APPSECRET 或接口超时，则平稳降级放行，避免阻塞开发联调
@@ -170,25 +174,34 @@ async function msgSecCheck(openid, content) {
   if (!isConfigured(appId) || !isConfigured(appSecret)) return true
 
   try {
-    const accessToken = await getAccessToken()
+    let accessToken = await getAccessToken(false)
     if (!accessToken) return true
-    const res = await uniCloud.httpclient.request(
-      `https://api.weixin.qq.com/wxa/msg_sec_check?access_token=${encodeURIComponent(accessToken)}`,
-      {
-        method: 'POST',
-        contentType: 'json',
-        data: {
-          openid,
-          scene: 2,
-          version: 2,
-          content: text.slice(0, 2500),
+    const requestOnce = async (token) => {
+      const res = await uniCloud.httpclient.request(
+        `https://api.weixin.qq.com/wxa/msg_sec_check?access_token=${encodeURIComponent(token)}`,
+        {
+          method: 'POST',
+          contentType: 'json',
+          data: {
+            openid,
+            scene: 2,
+            version: 2,
+            content: text.slice(0, 2500),
+          },
+          dataType: 'json',
+          timeout: 5000,
         },
-        dataType: 'json',
-        timeout: 5000,
-      },
-    )
-    const data = res && res.data ? res.data : {}
-    if (data.result && data.result.suggest === 'risky') {
+      )
+      return res && res.data ? res.data : {}
+    }
+
+    let data = await requestOnce(accessToken)
+    if (isTokenExpiredErrcode(data.errcode)) {
+      accessToken = await getAccessToken(true)
+      if (accessToken) data = await requestOnce(accessToken)
+    }
+
+    if (data.errcode === 87014 || (data.result && data.result.suggest === 'risky')) {
       const error = new Error('输入内容可能包含违规信息，请调整后再提交')
       error.errCode = 'CONTENT_RISKY'
       throw error
@@ -196,9 +209,263 @@ async function msgSecCheck(openid, content) {
     return true
   } catch (err) {
     if (err && err.errCode === 'CONTENT_RISKY') throw err
-    console.warn('[wx-auth] msgSecCheck degraded:', err.message)
+    console.warn('[wx-auth] msgSecCheck degraded:', err && err.message)
     return true
   }
+}
+
+const MAX_SYNC_IMG_BYTES = 1024 * 1024
+
+function isCloudStorageHost(hostname) {
+  const host = String(hostname || '').toLowerCase()
+  return (
+    host.endsWith('.normal.cloudstatic.cn') ||
+    host.endsWith('.bspapp.com') ||
+    host.endsWith('.tcb.qcloud.la')
+  )
+}
+
+function isCloudFileId(val) {
+  const s = String(val || '').trim()
+  if (!s || s.startsWith('preset:') || s.startsWith('/static/')) return false
+  if (s.startsWith('cloud://')) return true
+  try {
+    const parsed = new URL(s)
+    return parsed.protocol === 'https:' && isCloudStorageHost(parsed.hostname)
+  } catch (err) {
+    return false
+  }
+}
+
+function isTrustedImageUrl(val) {
+  const s = String(val || '').trim()
+  if (!s) return false
+  try {
+    const parsed = new URL(s)
+    if (parsed.protocol !== 'https:') return false
+    const host = (parsed.hostname || '').toLowerCase()
+    return isCloudStorageHost(host) || host === 'thirdwx.qlogo.cn' || host === 'wx.qlogo.cn'
+  } catch (err) {
+    return false
+  }
+}
+
+function detectImageMeta(buffer, contentTypeHeader, imageUrl) {
+  if (Buffer.isBuffer(buffer) && buffer.length >= 4) {
+    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+      return { filename: 'image.png', contentType: 'image/png' }
+    }
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      return { filename: 'image.jpg', contentType: 'image/jpeg' }
+    }
+    if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38) {
+      return { filename: 'image.gif', contentType: 'image/gif' }
+    }
+    if (buffer[0] === 0x42 && buffer[1] === 0x4d) {
+      return { filename: 'image.bmp', contentType: 'image/bmp' }
+    }
+  }
+  const ct = String(contentTypeHeader || '').toLowerCase()
+  if (ct.includes('png')) return { filename: 'image.png', contentType: 'image/png' }
+  if (ct.includes('gif')) return { filename: 'image.gif', contentType: 'image/gif' }
+  if (ct.includes('bmp')) return { filename: 'image.bmp', contentType: 'image/bmp' }
+  const lowerUrl = String(imageUrl || '').split('?')[0].toLowerCase()
+  if (lowerUrl.endsWith('.png')) return { filename: 'image.png', contentType: 'image/png' }
+  if (lowerUrl.endsWith('.gif')) return { filename: 'image.gif', contentType: 'image/gif' }
+  if (lowerUrl.endsWith('.bmp')) return { filename: 'image.bmp', contentType: 'image/bmp' }
+  return { filename: 'image.jpg', contentType: 'image/jpeg' }
+}
+
+function buildMultipartMedia(buffer, filename, contentType) {
+  const boundary = `----WxImgSec${crypto.randomBytes(12).toString('hex')}`
+  const head = Buffer.from(
+    `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="media"; filename="${filename}"\r\n` +
+      `Content-Type: ${contentType}\r\n\r\n`,
+    'utf-8',
+  )
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf-8')
+  return {
+    boundary,
+    body: Buffer.concat([head, buffer, tail]),
+  }
+}
+
+async function callWxImgSecCheckSync(accessToken, buffer, filename, contentType) {
+  const { boundary, body } = buildMultipartMedia(buffer, filename, contentType)
+  const res = await uniCloud.httpclient.request(
+    `https://api.weixin.qq.com/wxa/img_sec_check?access_token=${encodeURIComponent(accessToken)}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        'Content-Length': String(body.length),
+      },
+      content: body,
+      dataType: 'json',
+      timeout: 6000,
+    },
+  )
+  return res && res.data ? res.data : {}
+}
+
+async function callWxMediaCheckAsync(accessToken, params) {
+  const res = await uniCloud.httpclient.request(
+    `https://api.weixin.qq.com/wxa/media_check_async?access_token=${encodeURIComponent(accessToken)}`,
+    {
+      method: 'POST',
+      contentType: 'json',
+      data: {
+        media_url: params.mediaUrl,
+        media_type: 2,
+        version: 2,
+        scene: params.scene,
+        openid: params.openid,
+      },
+      dataType: 'json',
+      timeout: 5000,
+    },
+  )
+  return res && res.data ? res.data : {}
+}
+
+/**
+ * 微信图片内容安全校验（img_sec_check 同步拦截 + media_check_async v2 异步检测）
+ * - 自动跳过空值、内置预设封面 (preset:*) 与本地静态图 (/static/*)
+ * - 仅允许受信任的云存储/微信头像 HTTPS 域名，防止 SSRF
+ * - 若尚未配置 WX_APPID/WX_APPSECRET 或网络异常，平稳降级放行，避免阻塞正常使用
+ */
+async function imgSecCheck(openid, fileIdOrUrl, options = {}) {
+  const raw = String(fileIdOrUrl || '').trim()
+  if (!raw || raw.startsWith('preset:') || raw.startsWith('/static/')) {
+    return { passed: true, skipped: true }
+  }
+  const { appId, appSecret } = loadConfig()
+  if (!isConfigured(appId) || !isConfigured(appSecret)) {
+    return { passed: true, skipped: true }
+  }
+
+  const sceneNum = Number(options.scene)
+  const scene = [1, 2, 3, 4].includes(sceneNum) ? sceneNum : 2
+
+  try {
+    const urlMap = await resolveTempUrlMap([raw])
+    const httpsUrl = applyTempUrl(raw, urlMap)
+    if (!isTrustedImageUrl(httpsUrl)) {
+      console.warn('[wx-auth] imgSecCheck skipped untrusted url:', httpsUrl)
+      return { passed: true, skipped: true }
+    }
+
+    let accessToken = await getAccessToken(false)
+    if (!accessToken) return { passed: true, degraded: true }
+
+    // 1) 同步图片安全校验（<= 1MB 时实时拦截违规图片）
+    try {
+      const downloadRes = await uniCloud.httpclient.request(httpsUrl, {
+        method: 'GET',
+        timeout: 6000,
+      })
+      const rawData = downloadRes && downloadRes.data
+      const imgBuffer = Buffer.isBuffer(rawData)
+        ? rawData
+        : rawData
+          ? Buffer.from(rawData)
+          : Buffer.alloc(0)
+
+      if (imgBuffer.length > 0 && imgBuffer.length <= MAX_SYNC_IMG_BYTES) {
+        const contentTypeHeader =
+          downloadRes && downloadRes.headers
+            ? downloadRes.headers['content-type'] || downloadRes.headers['Content-Type'] || ''
+            : ''
+        const meta = detectImageMeta(imgBuffer, contentTypeHeader, httpsUrl)
+        let syncData = await callWxImgSecCheckSync(
+          accessToken,
+          imgBuffer,
+          meta.filename,
+          meta.contentType,
+        )
+        if (isTokenExpiredErrcode(syncData.errcode)) {
+          accessToken = await getAccessToken(true)
+          if (accessToken) {
+            syncData = await callWxImgSecCheckSync(
+              accessToken,
+              imgBuffer,
+              meta.filename,
+              meta.contentType,
+            )
+          }
+        }
+        if (syncData.errcode === 87014) {
+          const error = new Error('图片可能包含违规内容，请更换后再试')
+          error.errCode = 'CONTENT_RISKY'
+          error.fileId = raw
+          throw error
+        }
+        if (syncData.errcode && syncData.errcode !== 0) {
+          console.warn('[wx-auth] img_sec_check non-zero:', syncData.errcode, syncData.errmsg)
+        }
+      } else if (imgBuffer.length > MAX_SYNC_IMG_BYTES) {
+        console.warn('[wx-auth] img_sec_check skipped oversize image:', imgBuffer.length)
+      }
+    } catch (syncErr) {
+      if (syncErr && syncErr.errCode === 'CONTENT_RISKY') throw syncErr
+      console.warn('[wx-auth] img_sec_check sync degraded:', syncErr && syncErr.message)
+    }
+
+    // 2) 官方 v2 异步图片安全校验（media_check_async，支持最高 10MB）
+    let traceId = ''
+    try {
+      let asyncData = await callWxMediaCheckAsync(accessToken, {
+        openid,
+        mediaUrl: httpsUrl,
+        scene,
+      })
+      if (isTokenExpiredErrcode(asyncData.errcode)) {
+        accessToken = await getAccessToken(true)
+        if (accessToken) {
+          asyncData = await callWxMediaCheckAsync(accessToken, {
+            openid,
+            mediaUrl: httpsUrl,
+            scene,
+          })
+        }
+      }
+      if (
+        asyncData.errcode === 87014 ||
+        (asyncData.result && asyncData.result.suggest === 'risky')
+      ) {
+        const error = new Error('图片可能包含违规内容，请更换后再试')
+        error.errCode = 'CONTENT_RISKY'
+        error.fileId = raw
+        throw error
+      }
+      if (asyncData.errcode && asyncData.errcode !== 0) {
+        console.warn('[wx-auth] media_check_async non-zero:', asyncData.errcode, asyncData.errmsg)
+      }
+      traceId = asyncData.trace_id || ''
+    } catch (asyncErr) {
+      if (asyncErr && asyncErr.errCode === 'CONTENT_RISKY') throw asyncErr
+      console.warn('[wx-auth] media_check_async degraded:', asyncErr && asyncErr.message)
+    }
+
+    return { passed: true, traceId }
+  } catch (err) {
+    if (err && err.errCode === 'CONTENT_RISKY') throw err
+    console.warn('[wx-auth] imgSecCheck degraded:', err && err.message)
+    return { passed: true, degraded: true }
+  }
+}
+
+async function imgSecCheckBatch(openid, fileList, options = {}) {
+  const targets = [
+    ...new Set(
+      (fileList || [])
+        .map((item) => String(item || '').trim())
+        .filter((item) => item && !item.startsWith('preset:') && !item.startsWith('/static/')),
+    ),
+  ]
+  if (targets.length === 0) return []
+  return Promise.all(targets.map((item) => imgSecCheck(openid, item, options)))
 }
 
 /**
@@ -293,6 +560,10 @@ module.exports = {
   requireOpenid,
   code2Session,
   msgSecCheck,
+  imgSecCheck,
+  imgSecCheckBatch,
+  isCloudFileId,
+  isTrustedImageUrl,
   alipayCloudIdToPublicUrl,
   resolveTempUrlMap,
   applyTempUrl,

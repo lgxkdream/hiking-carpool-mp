@@ -388,7 +388,7 @@
         </view>
       </view>
 
-      <!-- 自驾可拼车字段 -->
+      <!-- 自驾可搭车字段 -->
       <view v-if="creatorReg.travel_mode === 'DRIVE_SHARE'" class="dynamic-box mb-20">
         <view class="switch-row mb-16">
           <text class="sub-label no-mb">可载乘客座位数（不含你及同行同伴）</text>

@@ -1,6 +1,6 @@
 <template>
   <view class="map-page">
-    <NavBar theme="light" :show-back="true" title="拼车地图" />
+    <NavBar theme="light" :show-back="true" title="搭车地图" />
 
     <view class="map-stage">
       <map
@@ -49,7 +49,7 @@
             :class="filterTab === 'cars' ? 'active' : ''"
             @click="switchFilter('cars')"
           >
-            <text>可拼车辆</text>
+            <text>可搭车辆</text>
             <text class="chip-count">{{ mappedCarCount }}</text>
           </view>
           <view
@@ -58,7 +58,7 @@
             :class="filterTab === 'passengers' ? 'active' : ''"
             @click="switchFilter('passengers')"
           >
-            <text>待拼车</text>
+            <text>待搭车</text>
             <text class="chip-count">{{ mappedPassengerCount }}</text>
           </view>
         </view>
@@ -88,11 +88,11 @@
         </view>
         <view class="legend-item">
           <image class="lg-pin" src="/static/map/pin_car.png" mode="aspectFit" />
-          <text>可拼车</text>
+          <text>可搭车</text>
         </view>
         <view v-if="pageMode !== 'pick_car'" class="legend-item">
           <image class="lg-pin" src="/static/map/pin_passenger.png" mode="aspectFit" />
-          <text>待拼车</text>
+          <text>待搭车</text>
         </view>
         <view v-if="hasMyPickupCoord && !myCar" class="legend-item">
           <image class="lg-pin" src="/static/map/pin_me.png" mode="aspectFit" />
@@ -167,7 +167,7 @@
             >
               {{
                 getOccupiedCount(focusedCar) > 0
-                  ? `接人路线与导航（${getOccupiedCount(focusedCar)}站）`
+                  ? `同行途经导航（${getOccupiedCount(focusedCar)}站）`
                   : '导航去徒步集合点'
               }}
             </button>
@@ -209,7 +209,7 @@
         </view>
       </view>
 
-      <!-- 选中待拼车山友底部卡片 -->
+      <!-- 选中待搭车山友底部卡片 -->
       <view v-if="focusedPassenger" class="focus-card" :class="canDriverPick && selectedPassengerIds.length > 0 ? 'above-batch' : ''">
         <view class="focus-head">
           <view class="focus-driver">
@@ -249,7 +249,7 @@
           >
             {{
               isPassengerSelected(focusedPassenger._id)
-                ? '✓ 已加入待接（取消）'
+                ? '✓ 已加入多选（取消）'
                 : `+ 加入多选（占${focusedPassenger.party_size}座）`
             }}
           </button>
@@ -263,7 +263,7 @@
             {{
               focusedPassenger.party_size > (myCar?.remaining_seats || 0)
                 ? '余座不足'
-                : '立即接TA'
+                : '邀TA搭车'
             }}
           </button>
         </view>
@@ -273,14 +273,14 @@
               {{
                 myCar && myCar.is_locked
                   ? '你的车辆已锁定，解锁后可捞人'
-                  : '仅「自驾可拼车」且未锁车车主可捞人'
+                  : '仅「自驾可搭车」且未锁车车主可捞人'
               }}
             </text>
           </view>
         </view>
       </view>
 
-      <!-- 车主多选批量接人底栏 -->
+      <!-- 车主多选批量捞人底栏 -->
       <view v-if="canDriverPick && selectedPassengerIds.length > 0" class="batch-bar">
         <view class="batch-info">
           <text class="batch-count">已选 {{ selectedPassengerIds.length }} 位队友</text>
@@ -296,7 +296,7 @@
             :disabled="submitting"
             @click="onBatchPickPassengers"
           >
-            一键接 {{ selectedPassengerIds.length }} 位上车
+            一键邀 {{ selectedPassengerIds.length }} 位搭车
           </button>
         </view>
       </view>
@@ -726,7 +726,7 @@ const markerEntries = computed<MarkerEntry[]>(() => {
     })
   }
 
-  // 车辆标记（司机在待拼车视图下也保留展示自己的出发点）
+  // 车辆标记（车主在待搭车视图下也保留展示自己的出发点）
   const carsToShow =
     filterTab.value === 'passengers'
       ? d.cars.filter((c) => isMyCar(c))
@@ -799,7 +799,7 @@ const markerEntries = computed<MarkerEntry[]>(() => {
     })
   })
 
-  // 待拼车山友标记（三态明确区分：未选 / 预览聚焦 / 已加入多选）
+  // 待搭车山友标记（三态明确区分：未选 / 预览聚焦 / 已加入多选）
   if (pageMode.value !== 'pick_car' && filterTab.value !== 'cars') {
     d.carpool_pool.forEach((p) => {
       if (!isValidCoord(p.pickup_lat, p.pickup_lng)) return
@@ -887,7 +887,7 @@ const polylines = computed<any[]>(() => {
     }
   }
 
-  // 2) 车主多选待拼车山友 / 单点预览山友时，画出琥珀色拟接人顺路虚线
+  // 2) 车主多选待搭车山友 / 单点预览山友时，画出琥珀色拟同行顺路虚线
   const mc = myCar.value
   if (mc && isValidCoord(mc.departure_lat, mc.departure_lng)) {
     let previewStops: Array<{ lat: number; lng: number }> = []
@@ -1252,7 +1252,7 @@ async function doQuickPickSingle(p: Registration, assignedStopId?: string | null
     const assignments = assignedStopId ? { [p._id]: assignedStopId } : undefined
     detail.value = await api.driverPickPassengers(myCar.value._id, [p._id], assignments)
     clearFocus()
-    uni.showToast({ title: `已接 ${p.user_nickname} 上车`, icon: 'success' })
+    uni.showToast({ title: `已邀请 ${p.user_nickname} 搭车`, icon: 'success' })
   } catch (err: any) {
     uni.showToast({ title: err.message || '操作失败', icon: 'none' })
     await loadData(true)
@@ -1277,7 +1277,7 @@ async function onQuickPickSingle(p: Registration) {
     refLat: p.pickup_lat,
     refLng: p.pickup_lng,
     paxCounts: getPassengerCountByStop(myCar.value),
-    confirmText: '确认并接 TA 上车',
+    confirmText: '确认并邀请 TA 搭车',
     onConfirm: (stopId) => {
       doQuickPickSingle(p, stopId)
     },
@@ -1308,9 +1308,9 @@ async function onBatchPickPassengers() {
       )
       selectedPassengerIds.value = []
       clearFocus()
-      uni.showToast({ title: `已接 ${count} 位队友上车`, icon: 'success' })
+      uni.showToast({ title: `已邀请 ${count} 位队友搭车`, icon: 'success' })
     } catch (err: any) {
-      uni.showToast({ title: err.message || '批量接人失败', icon: 'none' })
+      uni.showToast({ title: err.message || '批量捞人失败', icon: 'none' })
       await loadData(true)
     } finally {
       submitting.value = false
@@ -1319,9 +1319,9 @@ async function onBatchPickPassengers() {
 
   if (stops.length > 1) {
     uni.showModal({
-      title: '确认批量接人分配',
+      title: '确认批量搭车分配',
       content: `已按最近距离自动分配上车点：\n${summaryLines.join('\n')}`,
-      confirmText: '一键接上车',
+      confirmText: '确认分配',
       success: (res) => {
         if (res.confirm) doBatch()
       },

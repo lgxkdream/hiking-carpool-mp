@@ -25,7 +25,7 @@
       "path": "pages/detail/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "行程详情与拼车",
+        "navigationBarTitleText": "行程详情与搭车",
         "navigationBarTextStyle": "white",
         "enablePullDownRefresh": true,
         "backgroundTextStyle": "light",
@@ -47,7 +47,7 @@
       "path": "pages/carpool-map/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "拼车地图",
+        "navigationBarTitleText": "搭车地图",
         "navigationBarTextStyle": "black",
         "backgroundColor": "#F6F4EF"
       }
@@ -56,7 +56,7 @@
       "path": "pages/driver-route/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "接人路线与导航",
+        "navigationBarTitleText": "同行途经导航",
         "navigationBarTextStyle": "black",
         "backgroundColor": "#F6F4EF"
       }

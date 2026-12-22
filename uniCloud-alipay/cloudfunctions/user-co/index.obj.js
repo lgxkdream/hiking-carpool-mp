@@ -5,6 +5,8 @@ const {
   signToken,
   verifyToken,
   msgSecCheck,
+  imgSecCheck,
+  isCloudFileId,
   resolveTempUrlMap,
   applyTempUrl,
   preserveCloudId,
@@ -14,6 +16,16 @@ const db = uniCloud.database()
 const usersCol = db.collection('hiking_users')
 
 const DEFAULT_NICKNAME_RE = /^山友_[A-Z0-9]{4}$/
+
+async function safeDeleteCloudFiles(fileList) {
+  const targets = [...new Set((fileList || []).filter(isCloudFileId))]
+  if (targets.length === 0) return
+  try {
+    await uniCloud.deleteFile({ fileList: targets })
+  } catch (err) {
+    console.warn('[user-co] deleteFile ignored:', err && err.message)
+  }
+}
 
 function formatUser(doc) {
   return {
@@ -120,6 +132,21 @@ module.exports = {
     const queryRes = await usersCol.where({ openid }).limit(1).get()
     const existing = queryRes.data && queryRes.data[0]
     const storedAvatar = preserveCloudId(avatarUrl, existing ? [existing.avatar_url] : [])
+    const oldAvatar = existing ? String(existing.avatar_url || '').trim() : ''
+
+    if (!existing || storedAvatar !== oldAvatar) {
+      try {
+        await imgSecCheck(openid, storedAvatar, { scene: 1 })
+      } catch (err) {
+        if (err && err.errCode === 'CONTENT_RISKY' && isCloudFileId(storedAvatar)) {
+          await safeDeleteCloudFiles([storedAvatar])
+        }
+        return {
+          errCode: (err && err.errCode) || 'CONTENT_RISKY',
+          errMsg: (err && err.message) || '头像图片可能包含违规内容，请更换后再试',
+        }
+      }
+    }
 
     if (existing) {
       await usersCol.doc(existing._id).update({
@@ -127,17 +154,8 @@ module.exports = {
         avatar_url: storedAvatar,
         updated_at: now,
       })
-      const oldAvatar = String(existing.avatar_url || '').trim()
-      if (
-        oldAvatar &&
-        oldAvatar !== storedAvatar &&
-        (oldAvatar.startsWith('cloud://') || oldAvatar.includes('bspapp.com') || oldAvatar.includes('cloudstatic') || oldAvatar.includes('tcb.qcloud'))
-      ) {
-        try {
-          await uniCloud.deleteFile({ fileList: [oldAvatar] })
-        } catch (err) {
-          console.warn('[user-co] delete old avatar ignored:', err && err.message)
-        }
+      if (oldAvatar && oldAvatar !== storedAvatar && isCloudFileId(oldAvatar)) {
+        await safeDeleteCloudFiles([oldAvatar])
       }
     } else {
       await usersCol.add({
@@ -186,6 +204,38 @@ module.exports = {
         avatar_url: applyTempUrl(storedAvatar, urlMap),
         updated_at: now,
       },
+    }
+  },
+
+  async checkImage(params = {}) {
+    const openid = verifyToken(params.token)
+    if (!openid) {
+      return { errCode: 'UNAUTHORIZED', errMsg: '登录状态已过期，请重试' }
+    }
+    const fileId = String(params.fileId || '').trim()
+    if (!fileId || !isCloudFileId(fileId)) {
+      return { errCode: 'INVALID_PARAM', errMsg: '图片地址无效' }
+    }
+    const sceneNum = Number(params.scene)
+    const scene = [1, 2, 3, 4].includes(sceneNum) ? sceneNum : 2
+
+    try {
+      const res = await imgSecCheck(openid, fileId, { scene })
+      return {
+        errCode: 0,
+        data: {
+          passed: true,
+          traceId: (res && res.traceId) || '',
+        },
+      }
+    } catch (err) {
+      if (err && err.errCode === 'CONTENT_RISKY') {
+        await safeDeleteCloudFiles([fileId])
+      }
+      return {
+        errCode: (err && err.errCode) || 'CONTENT_RISKY',
+        errMsg: (err && err.message) || '图片可能包含违规内容，请更换后再试',
+      }
     }
   },
 }

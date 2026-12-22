@@ -2,7 +2,7 @@
   "name": "hiking-carpool-mp",
   "version": "1.0.0",
   "private": true,
-  "description": "荒野拾光同行 · 徒步行程与顺路拼车微信小程序（uni-app Vue 3 + TypeScript + uniCloud 支付宝云）",
+  "description": "荒野拾光同行 · 徒步行程与顺路搭车微信小程序（uni-app Vue 3 + TypeScript + uniCloud 支付宝云）",
   "scripts": {
     "dev:mp-weixin": "uni -p mp-weixin",
     "build:mp-weixin": "uni build -p mp-weixin",

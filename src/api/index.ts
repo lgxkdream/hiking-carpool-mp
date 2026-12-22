@@ -176,6 +176,37 @@ function isLocalTempFile(path: string): boolean {
   return !/^https?:\/\//i.test(s)
 }
 
+function maybeCompressImage(filePath: string): Promise<string> {
+  return new Promise((resolve) => {
+    const fsManager =
+      typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+    if (!fsManager || typeof fsManager.getFileInfo !== 'function') {
+      resolve(filePath)
+      return
+    }
+    fsManager.getFileInfo({
+      filePath,
+      success: (info: any) => {
+        const size = Number(info?.size || 0)
+        // 超过 900KB 时做一次轻度压缩，确保图片可走通微信 1MB 同步安全检测
+        if (size <= 900 * 1024 || typeof uni.compressImage !== 'function') {
+          resolve(filePath)
+          return
+        }
+        uni.compressImage({
+          src: filePath,
+          quality: 75,
+          success: (compRes) => {
+            resolve(compRes?.tempFilePath || filePath)
+          },
+          fail: () => resolve(filePath),
+        })
+      },
+      fail: () => resolve(filePath),
+    })
+  })
+}
+
 function wxLoginCode(): Promise<string> {
   return new Promise((resolve, reject) => {
     uni.login({
@@ -316,6 +347,18 @@ export const api = {
     return pendingSessionPromise
   },
 
+  async callUserWithAuth<T>(executor: (token: string) => Promise<any>): Promise<T> {
+    await this.ensureSession()
+    try {
+      return unwrapCloudResult<T>(await executor(this.getToken()))
+    } catch (err: any) {
+      if (!isUnauthorizedError(err)) throw err
+      this.clearSession()
+      await this.ensureSession(true)
+      return unwrapCloudResult<T>(await executor(this.getToken()))
+    }
+  },
+
   async callHikingWithAuth<T>(executor: (token: string) => Promise<any>): Promise<T> {
     await this.ensureSession()
     try {
@@ -340,31 +383,17 @@ export const api = {
       markOverviewDirty()
       return user
     }
-    let token = await this.getValidToken()
     let finalAvatar = avatarUrl
     if (avatarUrl && isLocalTempFile(avatarUrl)) {
       const uploaded = await this.uploadImage(avatarUrl, 'avatars')
       finalAvatar = uploaded.fileID
     }
-    let user: UserProfile
-    try {
-      user = normalizeUser(
-        unwrapCloudResult<UserProfile>(
-          await getUserCo().updateProfile({ token, nickname, avatar_url: finalAvatar }),
-        ),
-      )
-    } catch (err: any) {
-      if (!isUnauthorizedError(err)) throw err
-      this.clearSession()
-      await this.ensureSession(true)
-      token = this.getToken()
-      user = normalizeUser(
-        unwrapCloudResult<UserProfile>(
-          await getUserCo().updateProfile({ token, nickname, avatar_url: finalAvatar }),
-        ),
-      )
-    }
-    this.saveSession(token, user)
+    const user = normalizeUser(
+      await this.callUserWithAuth<UserProfile>((token) =>
+        getUserCo().updateProfile({ token, nickname, avatar_url: finalAvatar }),
+      ),
+    )
+    this.saveSession(this.getToken(), user)
     detailCache.clear()
     markOverviewDirty()
     return user
@@ -384,13 +413,14 @@ export const api = {
     folder: 'tracks' | 'avatars' | 'qrcodes' = 'tracks',
   ): Promise<{ fileID: string; url: string }> {
     if (runtimeMode === 'mock') return { fileID: filePath, url: filePath }
-    const extMatch = filePath.match(/\.([a-zA-Z0-9]+)(\?|$)/)
+    const uploadPath = await maybeCompressImage(filePath)
+    const extMatch = uploadPath.match(/\.([a-zA-Z0-9]+)(\?|$)/)
     const ext = extMatch ? extMatch[1] : 'jpg'
     const cloudPath = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`
     let res: { fileID: string }
     try {
       res = await uniCloud!.uploadFile({
-        filePath,
+        filePath: uploadPath,
         cloudPath,
       })
     } catch (err: any) {
@@ -402,6 +432,13 @@ export const api = {
     }
 
     const fileID = res.fileID
+    // 非头像图片在上传后立即触发微信图片安全校验（头像在随后的 updateProfile 中以 scene=1 校验，避免重复调用）
+    if (folder !== 'avatars') {
+      await this.callUserWithAuth<{ passed: boolean; traceId?: string }>((token) =>
+        getUserCo().checkImage({ token, fileId: fileID, scene: 2 }),
+      )
+    }
+
     const directUrl = normalizeCloudImageUrl(fileID)
     let url = fileID
     if (directUrl !== fileID) {

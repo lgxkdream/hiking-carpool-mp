@@ -696,12 +696,12 @@ export const mockEngine = {
             ? detail.my_car.is_locked
               ? '车主·已锁车'
               : `车主·余${detail.my_car.remaining_seats}座`
-            : '自驾可拼车'
-        } else if (mr.travel_mode === 'DRIVE_SOLO') myBadge = '自驾不拼车'
+            : '自驾可搭车'
+        } else if (mr.travel_mode === 'DRIVE_SOLO') myBadge = '自驾不搭车'
         else if (mr.travel_mode === 'SELF') myBadge = '自行前往'
         else if (mr.travel_mode === 'RIDE') {
           const car = detail.cars.find((c) => c._id === mr.car_id)
-          myBadge = car ? `已上[${car.driver_nickname}]的车` : '待拼车'
+          myBadge = car ? `已上[${car.driver_nickname}]的车` : '待搭车'
         }
       }
       const availableSeats = detail.cars
@@ -890,7 +890,7 @@ export const mockEngine = {
       const detail = assembleDetail(db, activityId)
       const car = detail.cars.find((c) => c._id === payload.selected_car_id)
       if (!car) throw new Error('所选车辆不可用')
-      if (car.is_locked) throw new Error('该车辆已锁定发车')
+      if (car.is_locked) throw new Error('该车辆已锁定座位')
       if (car.remaining_seats < payload.party_size) throw new Error('该车余座不足')
       const stops = getCarPickupStops(car)
       const chosenStop =
@@ -1051,7 +1051,7 @@ export const mockEngine = {
             if (p.car_id === existingCar._id && p.status === 'CONFIRMED') {
               p.car_id = null
               p.assigned_stop_id = null
-              p.driver_action_notice = `车主 [${reg.user_nickname}] 已调整出行方式，你已自动回到待拼车池`
+              p.driver_action_notice = `车主 [${reg.user_nickname}] 已调整出行方式，你已自动回到待搭车池`
             }
           })
         }
@@ -1140,7 +1140,7 @@ export const mockEngine = {
       db.registrations.forEach((p) => {
         if (p.car_id === driverCar._id && p.status === 'CONFIRMED') {
           p.car_id = null
-          p.driver_action_notice = `车主 [${reg.user_nickname}] 已取消报名，你已自动回到待拼车池`
+          p.driver_action_notice = `车主 [${reg.user_nickname}] 已取消报名，你已自动回到待搭车池`
         }
       })
     }
@@ -1222,7 +1222,7 @@ export const mockEngine = {
       const car = detail.cars.find((c) => c._id === targetCarId)
       if (!car) throw new Error('车辆不可用')
       const sameCar = reg.car_id === targetCarId
-      if (!sameCar && car.is_locked) throw new Error('该车辆已锁定发车')
+      if (!sameCar && car.is_locked) throw new Error('该车辆已锁定座位')
       if (!sameCar && car.remaining_seats < reg.party_size) {
         throw new Error(`余座不足（需 ${reg.party_size} 座，仅剩 ${car.remaining_seats} 座）`)
       }
@@ -1256,7 +1256,7 @@ export const mockEngine = {
     if (!car) throw new Error('车辆不可用')
     if (car.is_locked) throw new Error('请先解锁车辆再捞人')
     const p = db.registrations.find((r) => r._id === passengerRegId)
-    if (!p || p.car_id) throw new Error('TA 已经被其他车主接走了')
+    if (!p || p.car_id) throw new Error('TA 已经加入其他同行车辆了')
     if (p.party_size > car.remaining_seats) {
       throw new Error(`余座不足（TA 需 ${p.party_size} 座，仅剩 ${car.remaining_seats} 座）`)
     }
@@ -1270,7 +1270,7 @@ export const mockEngine = {
     p.pickup_point = chosen.name
     p.pickup_lat = chosen.lat
     p.pickup_lng = chosen.lng
-    p.driver_action_notice = `车主 [${car.driver_nickname}] 已接你上车，约定上车点：${chosen.name}`
+    p.driver_action_notice = `车主 [${car.driver_nickname}] 已邀请你搭车，约定上车点：${chosen.name}`
     p.updated_at = Date.now()
     saveDB(db)
     return assembleDetail(db, car.activity_id)
@@ -1290,15 +1290,15 @@ export const mockEngine = {
     if (car.is_locked) throw new Error('请先解锁车辆再捞人')
 
     const uniqueIds = [...new Set(passengerRegIds.filter(Boolean))]
-    if (uniqueIds.length === 0) throw new Error('请至少选择一位待拼车队友')
+    if (uniqueIds.length === 0) throw new Error('请至少选择一位待搭车队友')
 
     const passengers = uniqueIds.map((pid) => {
       const p = db.registrations.find((r) => r._id === pid)
       if (!p || p.activity_id !== car.activity_id) throw new Error('部分所选搭车人已不存在')
       if (p.status !== 'CONFIRMED' || p.travel_mode !== 'RIDE') {
-        throw new Error(`「${p.user_nickname}」当前不在待拼车状态`)
+        throw new Error(`「${p.user_nickname}」当前不在待搭车状态`)
       }
-      if (p.car_id) throw new Error(`晚了一步，「${p.user_nickname}」已被其他车主接走了`)
+      if (p.car_id) throw new Error(`晚了一步，「${p.user_nickname}」已加入其他同行车辆`)
       return p
     })
 
@@ -1320,7 +1320,7 @@ export const mockEngine = {
       p.pickup_point = chosen.name
       p.pickup_lat = chosen.lat
       p.pickup_lng = chosen.lng
-      p.driver_action_notice = `车主 [${car.driver_nickname}] 已接你上车，约定上车点：${chosen.name}`
+      p.driver_action_notice = `车主 [${car.driver_nickname}] 已邀请你搭车，约定上车点：${chosen.name}`
       p.updated_at = now
     })
     saveDB(db)
