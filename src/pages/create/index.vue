@@ -464,6 +464,21 @@
       </template>
     </view>
 
+    <!-- 发布后直接转发到群开关 -->
+    <view v-if="mode !== 'edit'" class="card block compact-block">
+      <view class="switch-row">
+        <view class="switch-meta">
+          <text class="label no-mb">发布后直接转发到微信群</text>
+          <text class="hint">开启后发布成功将弹出转发卡片，一键发群并自动复制接龙</text>
+        </view>
+        <switch
+          :checked="shareAfterPublish"
+          color="#5A3921"
+          @change="onShareAfterPublishChange"
+        />
+      </view>
+    </view>
+
     </view>
 
     <view class="submit-wrap">
@@ -607,11 +622,16 @@ const mode = ref<'create' | 'edit' | 'clone'>('create')
 const targetId = ref('')
 const clonedFromTitle = ref('')
 const creatorJoinSelf = ref(true)
+const shareAfterPublish = ref(true)
 const submitting = ref(false)
 const unlimited = ref(false)
 
 function onCreatorJoinChange(e: any) {
   creatorJoinSelf.value = Boolean(e?.detail?.value)
+}
+
+function onShareAfterPublishChange(e: any) {
+  shareAfterPublish.value = Boolean(e?.detail?.value)
 }
 
 const defaultStart = new Date(Date.now() + 2 * 24 * 3600 * 1000)
@@ -992,9 +1012,10 @@ async function onSubmit() {
     } else {
       const res = await api.createActivity(payload)
       uni.showToast({ title: '行程已发布', icon: 'success' })
+      const shareQuery = shareAfterPublish.value ? '&justCreated=1' : ''
       setTimeout(() => {
         uni.redirectTo({
-          url: `/pages/detail/index?id=${encodeURIComponent(res._id)}`,
+          url: `/pages/detail/index?id=${encodeURIComponent(res._id)}${shareQuery}`,
         })
       }, 400)
     }
@@ -1064,6 +1085,11 @@ async function onSubmit() {
   color: #9e5a16;
   line-height: 1.45;
   font-weight: 600;
+}
+
+.compact-block {
+  padding-top: 26rpx;
+  padding-bottom: 26rpx;
 }
 
 .block-num {

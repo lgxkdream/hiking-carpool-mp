@@ -428,6 +428,32 @@
         </button>
       </view>
     </view>
+
+    <!-- 发布活动后一键转发微信群引导弹窗 -->
+    <view v-if="showJustCreatedShareModal && detail" class="qr-modal-mask">
+      <view class="qr-modal-backdrop" @click="showJustCreatedShareModal = false" />
+      <view class="qr-modal-card">
+        <text class="qr-modal-badge">行程已发布</text>
+        <text class="qr-modal-title">转发到徒步微信群</text>
+        <view class="share-preview-box">
+          <text class="share-preview-title">{{ shareCardTitle }}</text>
+          <text class="share-preview-sub">
+            {{ formatShortDateTime(activity.start_time) }} · {{ activity.meeting_point_name }}
+          </text>
+        </view>
+        <text class="qr-modal-hint">点击转发时会自动复制接龙文案，发完卡片可直接粘贴到群里</text>
+        <button
+          class="btn-primary qr-modal-btn"
+          open-type="share"
+          @click="onShareWithRoster"
+        >
+          立即转发到群（同时复制接龙）
+        </button>
+        <text class="share-later-btn" @click="showJustCreatedShareModal = false">
+          稍后再发
+        </text>
+      </view>
+    </view>
   </view>
 
   <view v-else class="loading-page">
@@ -495,6 +521,8 @@ const presetCarId = ref<string | null>(null)
 const presetStopId = ref<string | null>(null)
 const showDisclaimer = ref(false)
 const showGroupQrModal = ref(false)
+const pendingJustCreatedShare = ref(false)
+const showJustCreatedShareModal = ref(false)
 const showProfile = ref(false)
 const profileReasonTip = ref('')
 const submitting = ref(false)
@@ -529,6 +557,8 @@ const poolHeadCount = computed(() =>
 
 const noticeText = computed(() => detail.value?.my_registration?.driver_action_notice || '')
 
+const shareCardTitle = computed(() => (detail.value ? buildShareTitle(detail.value) : ''))
+
 function getRosterBadge(r: Registration): { text: string; tone: 'moss' | 'amber' | 'neutral' } {
   const d = detail.value
   if (r.travel_mode === 'DRIVE_SHARE') {
@@ -552,6 +582,7 @@ function getRosterBadge(r: Registration): { text: string; tone: 'moss' | 'amber'
 }
 
 function onShareWithRoster() {
+  showJustCreatedShareModal.value = false
   if (!detail.value) return
   const text = buildGroupRosterText(detail.value)
   uni.setClipboardData({
@@ -648,6 +679,10 @@ async function loadDetail(force = false) {
     currentUser.value = await api.ensureSession()
     detail.value = await api.getActivityDetail(activityId.value, { force })
     loadError.value = ''
+    if (pendingJustCreatedShare.value && detail.value) {
+      pendingJustCreatedShare.value = false
+      showJustCreatedShareModal.value = true
+    }
   } catch (err: any) {
     loadError.value = err.message || '行程加载失败'
   }
@@ -683,6 +718,9 @@ onUnmounted(() => {
 
 onLoad((options) => {
   activityId.value = options?.id ? decodeURIComponent(options.id) : ''
+  if (options?.justCreated === '1') {
+    pendingJustCreatedShare.value = true
+  }
   if (activityId.value) {
     const cached = api.getCachedActivityDetail(activityId.value)
     if (cached) detail.value = cached
@@ -1605,6 +1643,40 @@ async function onDismissNotice() {
   height: 84rpx;
   line-height: 84rpx;
   font-size: 28rpx;
+}
+
+.share-preview-box {
+  width: 100%;
+  margin: 22rpx 0 18rpx;
+  padding: 20rpx 22rpx;
+  border-radius: 18rpx;
+  background-color: $color-bg;
+  border: 1rpx solid $color-border;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.share-preview-title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $color-text;
+  line-height: 1.45;
+}
+
+.share-preview-sub {
+  display: block;
+  font-size: 22rpx;
+  color: $color-text-muted;
+  margin-top: 8rpx;
+}
+
+.share-later-btn {
+  display: inline-block;
+  margin-top: 22rpx;
+  font-size: 25rpx;
+  color: $color-text-muted;
+  font-weight: 600;
 }
 
 .seg-tabs {
